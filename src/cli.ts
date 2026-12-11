@@ -1,0 +1,204 @@
+#!/usr/bin/env bun
+// three-terminal CLI: demo | bench | doctor
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseArgs } from "node:util";
+import { Session, type BackendName } from "./session";
+import type { Sampling } from "./backends/octant";
+
+const ROOT = path.resolve(import.meta.dir, "..");
+const BACKENDS: BackendName[] = ["octant", "half-block", "glyph-fit", "aniterm"];
+
+const { values: a, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    backend: { type: "string", default: "octant,half-block" },
+    scene: { type: "string", default: "world" },
+    fps: { type: "string", default: "60" },
+    grid: { type: "string" },
+    "max-cols": { type: "string" },
+    angle: { type: "string", default: "default" },
+    glyphs: { type: "string", default: "auto" },
+    colors: { type: "string", default: "auto" },
+    pace: { type: "string", default: "off" },
+    dither: { type: "string", default: "auto" },
+    threads: { type: "string", default: "4" },
+    tolerance: { type: "string", default: "0" },
+    ss: { type: "string", default: "2" },
+    simplicity: { type: "string", default: "0.0004" },
+    "sample-px": { type: "string", default: "auto" },
+    sampling: { type: "string", default: "auto" },
+    raster: { type: "string", default: "8x16" },
+    frames: { type: "string", default: "24" },
+    out: { type: "string" },
+    param: { type: "string", multiple: true }, // scene URL parameters, key=value
+    hysteresis: { type: "string", default: "0.0008" },
+    seconds: { type: "string", default: "10" },
+    sink: { type: "boolean", default: false },
+    autopilot: { type: "boolean", default: false },
+    stats: { type: "string" },
+    "font-size": { type: "string" }, // run in a fresh window at this font size (src/termwin.ts)
+    term: { type: "string" },        // ... of this terminal emulator
+    windowed: { type: "boolean", default: false },
+    help: { type: "boolean", short: "h", default: false },
+  },
+});
+
+const cmd = positionals[0] ?? "demo";
+const usage = `three-terminal — Three.js scenes rendered as UTF-8 text + 24-bit ANSI
+
+  three-terminal demo  [--scene world|calibration] [--backend octant|half-block|glyph-fit|aniterm[,..]] [--grid 120x34]
+  three-terminal bench [--scene world] [--backend ..] [--grid 160x45] [--seconds 10] [--sink]
+  three-terminal serve [--scene world]       (same app in a normal browser tab, for comparison)
+  three-terminal capture --scene world --out DIR [--param model=x.glb] [--grid 160x40] [--raster 8x16] [--frames 24]
+  three-terminal doctor
+
+Display: --colors auto|truecolor|256|16|8|mono   --glyphs auto|octant|legacy13|quadrant|halfblock|ascii
+         (auto = probed: XTVERSION, DA2, DECRQSS, XTGETTCAP, OSC 4, tmux client, terminfo; see \`doctor\`)
+         --pace off|auto (off by default, auto trades colour and resolution for fps)
+         --tolerance N (default 0, draw fitted colours exactly)  --dither auto|on|off
+Options: --fps N (credit cap, default 60)  --angle default|gl|vulkan  --glyphs also takes the worker's blocks|sextants|octants|full
+         --max-cols N  --ss N (half-block supersampling)  --sample-px N|auto (octant: px per sample edge)  --sampling auto|fine|dots (octant fit grid; auto: dots for cells under 8 px)  --simplicity X --hysteresis X (octant fit)  --threads N (torch CPU threads)
+         --stats file.json  --autopilot (scripted camera)
+Window:  --term fast [--font-size N] [--windowed]  local UTF-8/ANSI terminal (default 1 = 2x4 px, +/- zoom, F11 fullscreen)
+         --font-size N [--term ghostty|alacritty] [--windowed]: run in a fresh fullscreen window at that font size and
+         print the result here (your terminal config is untouched; Ghostty --font-size 1 = 2x4 px cells on a 2x display)
+In the demo: WASD move, drag or arrows to look, Shift run, b next backend, p pause, i HUD, r repaint, q/Esc quit.`;
+
+if (a.help) { console.log(usage); process.exit(0); }
+
+function parseGrid(s?: string) {
+  if (!s) return undefined;
+  const m = /^(\d+)x(\d+)$/.exec(s);
+  if (!m) throw new Error(`--grid must look like 160x45, got ${s}`);
+  return { cols: +m[1], rows: +m[2] };
+}
+
+const WORKER_TIERS = ["blocks", "sextants", "octants", "full"];
+/** The Python worker's glyph tier for a --glyphs value (display tiers map onto the worker's names). */
+function workerGlyphs(g: string): string {
+  if (WORKER_TIERS.includes(g)) return g;
+  return g === "auto" || g === "octant" ? "octants" : g === "legacy13" ? "sextants" : "blocks";
+}
+
+async function doctor() {
+  const { $ } = await import("bun");
+  if (process.stdout.isTTY && process.stdin.isTTY) {
+    // Probe exactly as the demo does, then show what renders at each tier.
+    const { isLegacyTerm, leaveRawMode, parseReplies, probeSequence, queryTerminal, resolveCaps } = await import("./caps");
+    const { swatch } = await import("./doctor");
+    const env = process.env;
+    const t0 = performance.now();
+    const raw = await queryTerminal(probeSequence(isLegacyTerm(env), env.TMUX ? "tmux" : env.STY ? "screen" : ""), 600).finally(leaveRawMode);
+    const ms = performance.now() - t0;
+    const r = parseReplies(raw);
+    const d = resolveCaps(env, r, { colors: a.colors, glyphs: a.glyphs });
+    if (!r.answered) d.reasons.push(`no DA1 reply within ${Math.round(ms)} ms`);
+    else d.reasons.push(`probe replies in ${Math.round(ms)} ms${r.xtversion ? `; XTVERSION ${JSON.stringify(r.xtversion)}` : ""}${r.da2 ? `; DA2 ${r.da2.join(";")}` : ""}${r.sgrRoundTrip ? `; DECRQSS ${r.sgrRoundTrip}` : ""}`);
+    process.stdout.write("\r\x1b[K" + swatch(d, process.stdout.rows || 24));
+  }
+  const out: Record<string, unknown> = {};
+  out.terminal = { TERM: process.env.TERM, TERM_PROGRAM: process.env.TERM_PROGRAM, COLORTERM: process.env.COLORTERM, tty: !!process.stdout.isTTY,
+    size: process.stdout.isTTY ? `${process.stdout.columns}x${process.stdout.rows}` : null };
+  const py = path.join(ROOT, ".venv/bin/python");
+  out.python = fs.existsSync(py) ? (await $`${py} -I -c ${"import json,torch;from aniterm.glyphs import detect_glyph_tier;from aniterm.ansi import c_encoder_available as c;print(json.dumps(dict(torch=torch.__version__,cuda=torch.cuda.is_available(),glyph_tier=detect_glyph_tier(),c_ansi_encoder=c())))"}`.quiet().nothrow()).stdout.toString().trim() : "missing .venv (see README)";
+  out.nvidia = (await $`nvidia-smi --query-gpu=name,driver_version --format=csv,noheader`.quiet().nothrow()).stdout.toString().trim() || "no NVIDIA GPU / driver found: aniterm runs on CPU";
+  const probe = path.join(os.tmpdir(), `tt-probe-${process.pid}.html`);
+  fs.writeFileSync(probe, `<script>const g=document.createElement('canvas').getContext('webgl2');const e=g&&g.getExtension('WEBGL_debug_renderer_info');document.documentElement.setAttribute('data-r',(g?(e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):g.getParameter(g.RENDERER)):'no webgl2'))</script>`);
+  for (const angle of ["default", "vulkan"]) {
+    const extra = angle === "vulkan" ? ["--use-angle=vulkan", "--enable-features=Vulkan"] : [];
+    const dom = (await $`chromium --headless=new --ignore-gpu-blocklist --enable-gpu ${extra} --dump-dom file://${probe}`.quiet().nothrow()).stdout.toString();
+    const gl = /data-r="([^"]*)"/.exec(dom)?.[1] ?? "chromium failed";
+    out[`chromium_${angle}`] = /swiftshader|llvmpipe|software/i.test(gl) ? `SOFTWARE RENDERING: ${gl}` : gl;
+  }
+  fs.rmSync(probe, { force: true });
+  console.log(JSON.stringify(out, null, 2));
+}
+
+type DemoStats = { emittedFps: number; grid: string; backend: string; errors: string[]; ms: { captureToTerminal: { p50: number } }; inputToWriteProxyMs: { p95: number } | null; terminal: { cellPx: { w: number; h: number } | null } | null };
+function printSummary(s: DemoStats) {
+  console.log(`three-terminal: ${s.backend} at ${s.grid}, ${s.emittedFps} emitted fps, capture->terminal p50 ${s.ms.captureToTerminal.p50} ms` +
+    (s.inputToWriteProxyMs ? `, input->write p95 ${s.inputToWriteProxyMs.p95} ms (software proxy)` : "") +
+    (s.terminal ? `, cell ${s.terminal.cellPx ? `${s.terminal.cellPx.w}x${s.terminal.cellPx.h} px (reported)` : "size not reported (assuming 1:2)"}` : ""));
+  if (s.errors.length) console.error("errors:\n" + s.errors.join("\n"));
+}
+
+/** --font-size / --term: run this same command in a fresh window (src/termwin.ts), then report here. */
+async function relaunchInWindow() {
+  const { runInWindow, stripWindowArgs } = await import("./termwin");
+  const args = stripWindowArgs(process.argv.slice(2));
+  const statsFile = a.stats ?? path.join(os.tmpdir(), `tt-stats-${process.pid}.json`);
+  if (!a.stats && cmd !== "doctor") args.push("--stats", statsFile);
+  fs.rmSync(statsFile, { force: true });
+  const code = await runInWindow([process.execPath, path.join(import.meta.dir, "cli.ts"), ...args], {
+    term: a.term, fontSize: a["font-size"] ? +a["font-size"] : undefined, windowed: a.windowed,
+    hold: cmd === "doctor", env: { TT_IN_WINDOW: "1" }, // doctor's report is only on screen: keep the window open
+  });
+  if (cmd !== "doctor") {
+    if (!fs.existsSync(statsFile)) { console.error(`three-terminal: the window closed without writing stats (exit ${code})`); process.exit(1); }
+    const stats = JSON.parse(fs.readFileSync(statsFile, "utf8"));
+    if (cmd === "bench") console.log(JSON.stringify(stats, null, 2)); else printSummary(stats);
+    if (!a.stats) fs.rmSync(statsFile, { force: true });
+  }
+  process.exit(code < 0 ? 1 : code);
+}
+
+async function main() {
+  const fast = a.term === "fast";
+  if (fast && (cmd !== "bench" && cmd !== "demo" || a.sink)) throw new Error("--term fast is for demo or bench without --sink");
+  if (!fast && (a["font-size"] || a.term) && !process.env.TT_IN_WINDOW && ["demo", "bench", "doctor"].includes(cmd)) return relaunchInWindow();
+  if (cmd === "doctor") return doctor();
+  if (cmd === "serve") {
+    // Normal browser presentation of the same app (no token -> SDK stays inactive, DOM input is used).
+    const { PageHost } = await import("./host");
+    const host = new PageHost(`examples/${a.scene}/main.ts`, { onHello() {}, onFrame() {}, onClose() {}, onError() {} }, "/dev/null");
+    await host.start();
+    console.log(host.url.replace(/\?token=.*/, ""));
+    return new Promise<void>(() => {});
+  }
+  const pageParams = Object.fromEntries((a.param ?? []).map((kv) => kv.split("=", 2) as [string, string]));
+  if (cmd === "capture") {
+    // Deterministic dataset capture: lockstep at 30 fps of scene time, autopilot camera, raw RGBA frames to --out.
+    const raster = parseGrid(a.raster)!;
+    if (!a.out) throw new Error("capture needs --out DIR");
+    const session = new Session({
+      backends: ["capture"], scene: a.scene!, fps: 1000, grid: parseGrid(a.grid) ?? { cols: 160, rows: 40 }, angle: a.angle!,
+      glyphs: workerGlyphs(a.glyphs!), threads: 1, tolerance: 0, ss: 1, simplicity: 0, hysteresis: 0, samplePx: 1, sink: true,
+      autopilot: true, fixedDt: 1 / 30, maxFrames: +a.frames!, pageParams, logDir: path.join(ROOT, ".logs"),
+      capture: { outDir: a.out, raster: { w: raster.cols, h: raster.rows } },
+    });
+    const stats = await session.run() as { frames: unknown; errors: string[] };
+    console.log(JSON.stringify({ out: a.out, frames: stats.frames, errors: stats.errors }));
+    process.exit(stats.errors.length ? 1 : 0);
+  }
+  if (cmd !== "demo" && cmd !== "bench") { console.error(usage); process.exit(2); }
+  if (!["auto", "fine", "dots"].includes(a.sampling!)) throw new Error("--sampling must be auto|fine|dots");
+  if (!["off", "auto"].includes(a.pace!)) throw new Error("--pace must be off|auto");
+  if (!Number.isInteger(+a.tolerance!) || +a.tolerance! < 0 || +a.tolerance! > 255) throw new Error("--tolerance must be an integer from 0 to 255");
+  const { COLOR_TIERS, normalizeGlyphTier } = await import("./caps");
+  if (a.colors !== "auto" && !COLOR_TIERS.includes(a.colors as never)) throw new Error(`--colors must be auto|${COLOR_TIERS.join("|")}`);
+  if (a.glyphs !== "auto" && !WORKER_TIERS.includes(a.glyphs!)) normalizeGlyphTier(a.glyphs!);
+  const backends = a.backend!.split(",").map((s) => s.trim()) as BackendName[];
+  for (const b of backends) if (!BACKENDS.includes(b)) throw new Error(`unknown backend ${b}`);
+  const bench = cmd === "bench";
+  const sink = a.sink || (bench && !fast && !process.stdout.isTTY);
+  if (fast && a.glyphs === "full" && backends.some((b) => b === "aniterm" || b === "glyph-fit"))
+    throw new Error("--term fast supports worker glyphs up to --glyphs octants");
+  const logDir = path.join(ROOT, ".logs");
+  const session = new Session({
+    fastWindow: fast ? { fontSize: Number(a["font-size"] ?? 1), windowed: a.windowed } : undefined,
+    backends, scene: a.scene!, fps: +a.fps!, grid: parseGrid(a.grid) ?? (sink ? { cols: 160, rows: 45 } : undefined),
+    maxCols: a["max-cols"] ? +a["max-cols"] : undefined, angle: a.angle!, glyphs: workerGlyphs(a.glyphs!), threads: +a.threads!,
+    colors: a.colors, displayGlyphs: WORKER_TIERS.includes(a.glyphs!) ? "auto" : a.glyphs, pace: a.pace !== "off",
+    dither: a.dither === "on" ? true : a.dither === "off" ? false : undefined,
+    tolerance: +a.tolerance!, ss: +a.ss!, simplicity: +a.simplicity!, samplePx: a["sample-px"] === "auto" ? 0 : +a["sample-px"]!, sampling: a.sampling as Sampling, hysteresis: +a.hysteresis!, sink, seconds: bench ? +a.seconds! : undefined,
+    autopilot: bench || a.autopilot!, logDir, statsFile: a.stats, pageParams,
+  });
+  const stats = await session.run();
+  if (bench) console.log(JSON.stringify(stats, null, 2));
+  else printSummary(stats as DemoStats);
+  process.exit(0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

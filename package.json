@@ -1,0 +1,21 @@
+{
+  "name": "three-terminal",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "three-terminal": "./src/cli.ts"
+  },
+  "scripts": {
+    "demo": "bun src/cli.ts demo",
+    "doctor": "bun src/cli.ts doctor",
+    "bench": "bun src/cli.ts bench"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2"
+  }
+}
