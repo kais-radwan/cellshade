@@ -1,15 +1,20 @@
-# Benchmarking text-only 3D
+# Cellshade benchmarks
 
-**The measurements do not support a world record.** Rasterminal led on the simple knot and
-small Tokyo. Large Tokyo was close enough for the lead to change across sessions. The strongest
-result for three-terminal came from speeding up its own half-block encoder while preserving every
-visible RGB value.
+[Run Cellshade](README.md) · [Octant streams](#lossless-octant-streams) ·
+[Live River](#live-river-octants) · [Terminal replay](#terminal-replay) ·
+[Quality](#quality-comparison) · [Early experiments](docs/early-benchmarks.md)
+
+These tests separate rendering and encoding, terminal throughput, live frame rate and picture
+quality. The results come from one Linux laptop. Rasterminal led on the simple knot and small
+Tokyo. Large Tokyo was close enough for the lead to change across sessions. The results
+do not establish a universal speed ranking. Older reports use Cellshade's previous name,
+`three-terminal`.
 
 ## Truecolor half-blocks
 
 Median frames per second through text encoding, higher is better.
 
-| Scene | Grid | Trials | three-terminal | Rasterminal | ratatui-3d | xRenderEngine |
+| Scene | Grid | Trials | Cellshade | Rasterminal | ratatui-3d | xRenderEngine |
 |---|---|---:|---:|---:|---:|---:|
 | Tokyo | 320×80 | 10 | 142.7 | 294.7 | — | — |
 | Tokyo | 940×260 | 10 | 95.2 | 93.4 | — | — |
@@ -72,7 +77,7 @@ a separate result set.
   use a 60° vertical field of view at twice the bounding radius. Fixed steps wait for the host
   configuration and loaded scene. Text output uses one raster sample per half-cell, 24-bit RGB,
   one column by two pixels per character, zero host tolerance and no adaptive quality.
-- Three-terminal uses the dedicated `turntable` scene and `--backend half-block --ss 1`, with
+- Cellshade uses the dedicated `turntable` scene and `--backend half-block --ss 1`, with
   antialiasing disabled and a 1000 FPS ceiling. The interactive octant demo remains independent.
   This test times its GPU, browser readback, local WebSocket, encoder and null writer. Rasterminal
   renders on the CPU and discards composed frames. The Rust renderers write UTF-8 into memory.
@@ -167,7 +172,97 @@ node tools/bench-tty3d.mjs --grid 320x80  --frames 300 --repeat 3
 node tools/bench-tty3d.mjs --grid 940x260 --frames 300 --repeat 3
 ```
 
+## Lossless octant streams
+
+The comparison against `c81b59a` uses the same fitted frames for both builds at zero
+tolerance. All 1,082 frames passed, covering 181,040,076 cells. The browser messages
+reconstructed byte for byte. Replaying each ANSI stream through its Fast parser gave
+the expected glyphs and visible RGB values, allowing complementary octants with
+exchanged colours. The native and JavaScript encoders also agreed byte for byte.
+The original two-colour fit of the game pixels is unchanged.
+
+Each percentage is a reduction from the corresponding stream in the saved build.
+**Wire** includes the 48-byte frame header between Chromium and Bun. **Regular** and
+**Fast** measure the picture's UTF-8 and ANSI bytes, excluding the HUD, clear and
+synchronization wrappers. A session uses one of those two terminal paths. Fast
+previously padded RGB components to three digits. Regular already used compact
+decimals. [Exact totals and SHA-256 hashes of the fitted inputs](benchmarks/octant-streams.json)
+
+| Recording | Cells | Frames | Wire | Regular | Fast |
+|---|---|---:|---:|---:|---:|
+| Littlest Tokyo | 640×177 | 72 | 28.4% | 0.5% | 14.5% |
+| Robot Expressive | 640×177 | 72 | 45.4% | 1.1% | 44.4% |
+| Ferrari | 640×177 | 72 | 53.8% | 0.5% | 19.1% |
+| Collision World | 640×177 | 72 | 58.0% | 0.5% | 10.9% |
+| Rotating knot | 640×177 | 72 | 33.9% | 7.4% | 72.9% |
+| Calibration card | 640×177 | 72 | 34.0% | 2.6% | 72.7% |
+| Courtyard | 640×177 | 72 | 46.9% | 1.3% | 28.1% |
+| Littlest Tokyo, fine sampling | 192×54 | 72 | 20.0% | 0.2% | 11.7% |
+| Courtyard walk | 1219×315 | 70 | 46.0% | 1.4% | 33.8% |
+| Courtyard turn | 1219×315 | 70 | 36.0% | 1.8% | 59.4% |
+| River opening | 960×266 | 150 | 70.0% | 0.8% | 17.3% |
+| River in motion, size 1 | 960×266 | 72 | 59.2% | 1.5% | 16.4% |
+| River in motion, size 1.5 | 640×177 | 72 | 61.9% | 1.6% | 15.6% |
+| River in motion, size 2 | 480×133 | 72 | 61.7% | 1.6% | 15.3% |
+
+The first eight recordings and River opening used fixed steps of 1/60 s. The three
+River motion clips (`late-1`, `late-1.5`, `late-2`) began 11 seconds into live runs.
+Every replay includes its first full frame. On size 1.5 the mean wire message fell
+from 906,288 to 345,685 bytes and Fast's mean picture from 3,965,432 to 3,346,054 bytes.
+The extra arithmetic and variable-width number parsing cost CPU time. In four
+alternating replays of the 72-frame size 1.5 clip, median CPU time on the thread
+encoding and parsing Fast ANSI rose from 2.45 to 3.05 ms per frame. That comparison
+excludes the first two frames of each pass, browser transport and GPU drawing.
+Measure live FPS separately, especially when the GPU or another job limits throughput.
+
+On a private Weston display, nine pairs of Fast screenshots matched byte for byte
+across the two builds. Each size used a River frame from its own recording, a sparse
+update and a chart of every fitted glyph. Separately, 16 fixed-step Tokyo frames gave
+the same fitted-data hash with full messages, changed pairs and the new encoding.
+External terminals can rasterize the same glyphs differently.
+
+### Replaying a recording
+
+Use an empty output directory for each recording. This example uses the included
+world scene. To test a local glTF asset, replace `--scene world` with
+`--scene gltf --param model=LittlestTokyo.glb`. Use `--scene calibration` to record
+the calibration card without any assets.
+
+```bash
+mkdir -p .eval/dumps .cache
+clip=$(mktemp -d .eval/dumps/world-XXXXXX)
+TT_DUMP="$clip" bun src/cli.ts bench --angle vulkan --scene world --backend octant --sink --grid 640x177 --sampling dots --sample-px 1 --frames 72
+bun tools/encoder_check.ts --compare "$clip" --tol 0 --fast
+bun run bench:streams "$clip"
+```
+
+With no paths, `bench:streams` checks recordings in `.eval/dumps/`. It compares the
+pair codec to the current wire format and reports both terminal sizes. To compare
+against another build, point `--baseline` at a trusted source tree. This loads that
+tree's TypeScript and native code. Both builds need a C compiler. No browser or
+graphical session is needed for replay.
+
+```bash
+base=$(mktemp -d .cache/stream-base-XXXXXX)
+git archive c81b59a src | tar -x -C "$base"
+bun run bench:streams --baseline "$base" --out .logs/streams.json "$clip"
+```
+
 ## Live River octants
+
+To check the current size 1.5 build on a 1920×1080 display, look for a 640×177 grid.
+The HUD counts writes in the last second. The report averages the rate after warm-up.
+`ms.frameInterval` describes spacing between writes. `ms.unpack` separates browser
+frame reconstruction from queue time. On Linux, `workload.cpuPressurePercent` measures
+the fraction of the run with at least one runnable task waiting for CPU system-wide.
+It includes other applications. A fixed FPS cap does not guarantee the machine can
+sustain that rate.
+
+```bash
+bun src/cli.ts bench --scene river --angle vulkan --term fast --font-size 1.5 --seconds 30 --stats .logs/river-640x177.json
+```
+
+### Earlier live comparison through c81b59a
 
 The fast window receives UTF-8 glyphs and truecolor ANSI. On the i7-1185G7 and Iris Xe laptop
 above, the same game build ran in a private 1920×1080 Weston GL display on battery. Each row
@@ -203,8 +298,8 @@ and a helper gave 20.44 and 20.68 completed swaps per second respectively. The m
 keeps ownership of the GL context.
 
 About 96% of cells changed in motion. A one-bit-per-cell mask alone costs 1.56% of a complete
-eight-byte-per-cell frame. That leaves little room for a GPU packing pass. The worker reuses
-transfer buffers and skips compression for short stretches of dense motion.
+eight-byte-per-cell frame. That leaves little room for savings from skipping whole cells on the GPU.
+The newer browser codec can also represent small changes within those cells.
 
 For an exact replay, save the fitted cells in an empty directory. The following recording uses
 about 300 MiB. The checker compares the native and JavaScript compact encoders byte for byte,
@@ -245,9 +340,9 @@ packed framebuffer from bottom-up RGBA is timed separately. The live demo includ
 | 640×180 | 640×360 | 1.412 | 3.043 | 0.396 | 4,058,551 | 3,848,012 |
 | 960×266 | 960×532 | 3.156 | 6.193 | 0.768 | 8,960,269 | 8,497,493 |
 
-At 480×133 the native three-terminal encoder used about half as much time. Rasterminal sent
+At 480×133 the native Cellshade encoder used about half as much time. Rasterminal sent
 5.2% fewer bytes. The [trial means and stream hashes](benchmarks/river.json) cover both stages.
-For a visual comparison use the [live switch commands](README.md#river-game). At this grid the
+For a visual comparison use the [live switch commands](docs/rendering.md#comparing-river-renderers). At this grid the
 default octant mode samples 960×532 and fits a two-color pattern to each cell. It is a separate
 quality setting from the 480×266 half-block test.
 
@@ -282,7 +377,7 @@ display using the Intel GL renderer. XTerm used Xwayland. The helper creates a t
 configuration directory and D-Bus session. It enables Weston's screen capture facility only for
 `--check-glyphs` on that private display. No system settings are changed. The first motion run
 needs Chromium and Vulkan to capture the two courtyard paths if the local recordings are absent.
-The fast window also needs the dependencies in the [README](README.md#exact-colour-and-the-fast-terminal).
+The fast window also needs the dependencies in the [README](README.md#fast-terminal).
 
 ```bash
 # Directly in any supported interactive TTY, or launch just the selected installed apps.
@@ -371,7 +466,7 @@ See [metrics.py](tools/eval/metrics.py) for reconstruction and definitions.
 
 | Fitter | Luma SSIM ↑ | Edge F1 ↑ | Temporal error ↓ | Flicker ↓ |
 |---|---:|---:|---:|---:|
-| three-terminal GPU, fine grid | 0.8863 | 0.8585 | 2.8244 | 0.253% |
+| Cellshade GPU, fine grid | 0.8863 | 0.8585 | 2.8244 | 0.253% |
 | Chafa 1.18.3 symbols | 0.8798 | 0.8127 | 2.7342 | 0.363% |
 | Aniterm GlyphNet, pinned CPU version | 0.8609 | 0.7446 | 2.9132 | 0.239% |
 

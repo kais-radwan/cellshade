@@ -106,10 +106,25 @@ function decidePass(px: Uint8Array, w32: Int32Array, prevRaw: Int32Array, rawSki
       // does each needed colour extend the open fg / bg run? canonical (fg F, bg B) or flipped (fg B, bg F)
       let fExt = space || (fRun >= 0 && boxFits(fR0, fR1, fG0, fG1, fB0, fB1, Fr, Fg, Fb, span));
       let bExt = bRun >= 0 && boxFits(bR0, bR1, bG0, bG1, bB0, bB1, Br, Bg, Bb, span), flip = false;
-      if (p < 256 && !(fExt && bExt)) {
+      // The same eight dots can take fewer UTF-8 bytes with the pens swapped.
+      const shorter = tol === 0 && p < 256 && GLYPH_LEN[p ^ 255] < GLYPH_LEN[p];
+      if (p < 256 && (shorter || !(fExt && bExt))) {
         const xF = fRun >= 0 && boxFits(fR0, fR1, fG0, fG1, fB0, fB1, Br, Bg, Bb, span);
         const xB = space || (bRun >= 0 && boxFits(bR0, bR1, bG0, bG1, bB0, bB1, Fr, Fg, Fb, span));
-        if ((xF ? 0 : 1) + (xB ? 0 : 1) < (fExt ? 0 : 1) + (bExt ? 0 : 1)) { flip = true; fExt = xF; bExt = xB; }
+        const swap = Number(xF) + Number(xB), keep = Number(fExt) + Number(bExt);
+        if (swap > keep || (swap === keep && shorter)) {
+          // Ten adjacent spaces cost less than ten full blocks even
+          // with a new background SGR. Mirror encode_exact's cutoff.
+          let k = 1;
+          if (space && tol === 0) {
+            for (; k < 10 && c + k < cols; k++) {
+              const j = pf + 8 * k;
+              if (px[j + 3] || px[j + 7] || px[j + 4] !== Br || px[j + 5] !== Bg || px[j + 6] !== Bb ||
+                  (valid && !pat[i + k] && col[2 * (i + k) + 1] === B)) break;
+            }
+          }
+          if (k < 10) { flip = true; fExt = xF; bExt = xB; }
+        }
       }
       const useF = flip || !space, useB = !flip || !space;
       if (useF) {
@@ -222,10 +237,8 @@ export class OctantBackend implements Backend {
   private out = new Uint8Array(0);
   /** Any display other than truecolor + the full glyph tier goes through the generic tier encoder (cells.ts). */
   private tiered: CellEncoder | null = null;
-  private fastAnsi = false;
 
   setDisplay(d: DisplayCaps) {
-    this.fastAnsi = d.terminal === "fast";
     this.tiered = d.color === "truecolor" && d.glyphs === "octant" ? null : new CellEncoder(d, this.tolerance);
     if (this.grid) { this.tiered?.reset(this.grid); this.valid = false; }
   }
@@ -267,7 +280,7 @@ export class OctantBackend implements Backend {
       }
       const size = nat.encode_octants(px, this.shown, this.changed, this.valid ? 1 : 0, g.rows, g.cols, g.top + 1,
         g.left + 1, tol, this.out, GLYPH_OFF, GLYPH_LEN, GLYPH_BYTES, GLYPH_COUNT,
-        tol ? this.updates : null, tol ? this.colors : null, this.fastAnsi ? 1 : 0);
+        tol ? this.updates : null, tol ? this.colors : null);
       if (size < 0) throw new Error("glyph index out of range");
       this.valid = true;
       return { ansi: this.out.subarray(0, size), renderMs: performance.now() - t0, encodeMs: 0 };

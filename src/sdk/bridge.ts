@@ -1,4 +1,4 @@
-// three-terminal SDK (browser side). The application keeps its own loop, renderer and simulation; it calls
+// Cellshade SDK (browser side). The application keeps its own loop, renderer and simulation; it calls
 // capture() right after its final render pass. Capture reads the default framebuffer (what a browser user
 // would see: tone mapping, sRGB output and post-processing already applied) through an async PBO readback,
 // and sends it only when the host has granted a credit. Without credit, frames are skipped, never queued.
@@ -51,7 +51,7 @@ export interface TerminalBridge {
 
 const epoch = () => performance.timeOrigin + performance.now();
 
-/** Returns an inactive bridge when the page is not being driven by three-terminal (normal browser use). */
+/** Returns an inactive bridge when the page is not being driven by Cellshade (normal browser use). */
 export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<TerminalBridge> {
   const params = new URLSearchParams(location.search);
   const token = params.get("token");
@@ -87,6 +87,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   const MAX_INFLIGHT = 2;
   const packet = new FramePacket();
   let cellDeltas = false;
+  let cellResiduals = false;
   // Fences complete in order. A slot stays live until we consume its
   // readback, even across a resize or backend switch.
   const slots = Array.from({ length: MAX_INFLIGHT }, () => ({
@@ -111,6 +112,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
       generation = m.generation;
       packet.reset();
       cellDeltas = !!m.cellDeltas && m.mode === "octant";
+      cellResiduals = cellDeltas && !!m.cellResiduals;
       credits = 0; // the host grants fresh credits for the new generation
       cfg = {
         width: m.width, height: m.height, autopilot: m.autopilot, scene: m.scene, mode: m.mode, cols: m.cols, rows: m.rows,
@@ -171,9 +173,9 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
           profiled = waitMs = readMs = overlapped = 0;
         }
       }
-      const message = packet.finish();
+      const message = packet.finish(cellResiduals);
       writeFrameHeader(new DataView(message.buffer, message.byteOffset, FRAME_HEADER_BYTES), {
-        delta: message.byteLength !== FRAME_HEADER_BYTES + bytes,
+        delta: message.byteLength !== FRAME_HEADER_BYTES + bytes, residuals: packet.residuals,
         format: f.format, generation: f.gen, frameId: ++frameId, captureTime: f.t0, width: f.w, height: f.h, stride: f.w * 4,
         renderMs: f.renderMs, readbackMs, inputSeq: f.seq,
       });

@@ -51,7 +51,7 @@ export interface SessionOptions {
   dither?: boolean; // ordered dithering between palette colours (default: on for 16/8 colours)
 }
 
-interface Pending { buf: Uint8Array; h: FrameHeader; recvAt: number }
+interface Pending { buf: Uint8Array; h: FrameHeader; recvAt: number; decodedAt: number }
 interface View {
   backend: string; grid: string; capture: string; frame: string;
   cellPx: { w: number; h: number } | null;
@@ -63,6 +63,16 @@ const SYNC_END = enc.encode("\x1b[0m\x1b[?2026l");
 const RESET = enc.encode("\x1b[0m");
 const EMPTY = new Uint8Array(0);
 const now = () => performance.timeOrigin + performance.now();
+
+// Two snapshots per benchmark. Linux PSI "some" counts microseconds in
+// which at least one runnable task was waiting for CPU, system-wide.
+function cpuPressure() {
+  if (process.platform !== "linux") return;
+  try {
+    const m = /^some .*total=(\d+)/m.exec(fs.readFileSync("/proc/pressure/cpu", "utf8"));
+    if (m) return { at: performance.now(), us: Number(m[1]) };
+  } catch { /* the kernel or container may not expose PSI */ }
+}
 
 function pct(xs: number[], p: number) {
   if (!xs.length) return NaN;
@@ -84,7 +94,9 @@ export class Session {
   private slot: Pending | null = null;
   private decoder = new FrameDecoder();
   private deltaFrames = 0;
+  private residualFrames = 0;
   private wireBytes = 0;
+  private fullBytes = 0;
   private busy = false;
   private regridPending = false;
   private clearScreen = true;
@@ -121,11 +133,13 @@ export class Session {
   // stats
   private view!: View;
   private emitTimes: number[] = [];
-  private samples: { view: View; at: number; page: number; readback: number; transfer: number; queue: number; backend: number; ipc: number; write: number; total: number; bytes: number; tol: number }[] = [];
+  private samples: { view: View; at: number; page: number; readback: number; transfer: number; unpack: number; queue: number; backend: number; ipc: number; write: number; total: number; bytes: number; tol: number }[] = [];
   private appliedTol = -1;
   private inputLatency: number[] = [];
   private received = 0;
   private frameWorker = false;
+  private pressureStart?: ReturnType<typeof cpuPressure>;
+  private cpuPressurePercent?: number | null;
   private dropped = 0;
   private stale = 0;
   private resizeRecoveries: number[] = [];
@@ -184,6 +198,7 @@ export class Session {
     this.host = new PageHost(`examples/${this.o.scene}/main.ts`, {
       onHello: (m) => { this.gl = sanitize(m.gl); this.frameWorker = !!m.frameWorker; this.applyConfig(); },
       onFrame: (b) => {
+        if (!this.received && (this.o.seconds || this.o.maxFrames)) this.pressureStart = cpuPressure();
         if (this.o.htmlFile && !this.received && !this.quitting) {
           // Terrain generation and shader compilation can take longer than
           // the whole benchmark. Time a full run from the first game frame.
@@ -219,6 +234,10 @@ export class Session {
       }
       hudTimer = setInterval(() => this.refreshHud(), 250);
       await this.finished;
+      if (this.pressureStart) {
+        const a = this.pressureStart, b = cpuPressure();
+        if (b && b.at > a.at) this.cpuPressurePercent = round((b.us - a.us) / (10 * (b.at - a.at)));
+      }
     } finally {
       this.quitting = true;
       clearInterval(hudTimer);
@@ -332,6 +351,7 @@ export class Session {
     if (!this.host.connected || !this.grid) return;
     const r = this.backend.cellRaster(this.grid);
     const oc = this.backend instanceof OctantBackend ? this.backend : null;
+    const cellDeltas = !!oc && process.env.TT_DELTA !== "0";
     this.host.send({
       t: "config", generation: this.generation, width: this.capture.w, height: this.capture.h, autopilot: this.o.autopilot,
       scene: this.o.scene, mode: this.pageMode, cols: this.grid.cols, rows: this.grid.rows, cellW: r.w, cellH: r.h,
@@ -340,7 +360,8 @@ export class Session {
       // Monochrome re-dithers the sub-cells on the host, so it wants the most faithful 2-colour fit.
       glyphMask: glyphMask(this.display.color === "mono" ? "octant" : this.display.glyphs),
       sampleGrid: oc?.sampleGrid,
-      cellDeltas: !!oc && process.env.TT_DELTA !== "0",
+      cellDeltas,
+      cellResiduals: cellDeltas && process.env.TT_DELTA !== "pairs" && this.decoder.prepareResiduals(this.frame.w * this.frame.h * 4),
     });
     this.grantCredit();
   }
@@ -381,18 +402,21 @@ export class Session {
     try { h = readFrameHeader(buf); } catch (e) { this.fatal(String(e)); return; }
     this.received++;
     this.wireBytes += buf.byteLength;
+    this.fullBytes += FRAME_HEADER_BYTES + h.stride * h.height;
     if (h.delta) this.deltaFrames++;
+    if (h.residuals) this.residualFrames++;
     if (h.generation !== this.generation || h.format !== this.frame.format || h.width !== this.frame.w || h.height !== this.frame.h) {
       this.stale++; return;
     }
     try { buf = this.decoder.decode(buf, h); } catch (e) { this.fatal(String(e)); return; }
+    const decodedAt = now();
     const sent = this.credits.shift();
     if (sent !== undefined) {
       const lat = recvAt - sent;
       this.creditLatencyMs = this.creditLatencyMs ? this.creditLatencyMs * 0.8 + lat * 0.2 : lat;
     }
     if (this.slot) this.dropped++; // newest frame wins; never queue more than one
-    this.slot = { buf, h, recvAt };
+    this.slot = { buf, h, recvAt, decodedAt };
     this.kick();
   }
 
@@ -473,7 +497,7 @@ export class Session {
     this.lastConvertMs = t1 - t0;
     this.samples.push({
       view: this.view, at: t2, page: p.h.renderMs, readback: p.h.readbackMs,
-      transfer: p.recvAt - (p.h.captureTime + p.h.readbackMs), queue: t0 - p.recvAt,
+      transfer: p.recvAt - (p.h.captureTime + p.h.readbackMs), unpack: p.decodedAt - p.recvAt, queue: t0 - p.decodedAt,
       backend: backendMs, ipc: t1 - t0 - backendMs, write: t2 - t1, total: t2 - p.h.captureTime, bytes, tol,
     });
     if (!this.o.maxFrames && this.samples.length > 20000) this.samples.splice(0, 10000);
@@ -513,13 +537,15 @@ export class Session {
     const avg = (k: "backend" | "write" | "total" | "bytes") => s.length ? s.reduce((a, x) => a + x[k], 0) / s.length : 0;
     const compare = this.o.backends.includes("rasterminal");
     const name = compare
-      ? this.backend.name === "rasterminal" ? "Rasterminal half-block" : `three-terminal ${this.backend.name}`
+      ? this.backend.name === "rasterminal" ? "Rasterminal half-block" : `Cellshade ${this.backend.name}`
       : this.backend.name;
     const display = this.effectiveDisplay();
     const tier = this.backend.name === "half-block" || this.backend.name === "rasterminal"
       ? display.color : describeCaps(display);
     const parts = [
-      ` ${name}`, `${this.rollingFps()} fps`, `${this.view.grid} cells`, `${this.view.capture} px`,
+      ` ${name}`, `${this.rollingFps()} fps`,
+      this.o.fastWindow && this.view.cellPx ? `size ${this.view.cellPx.w / 2}` : "",
+      `${this.view.grid} cells`, `${this.view.capture} px`,
       `conv ${avg("backend").toFixed(1)}ms`, `write ${avg("write").toFixed(1)}ms`,
       `cap→term ${avg("total").toFixed(0)}ms`, `${(avg("bytes") / 1024).toFixed(0)}KB/f`, tier,
       this.paused ? "PAUSED" : "", compare ? "" : this.pacer.describe(),
@@ -602,8 +628,9 @@ export class Session {
     return {
       warmupFrames, emittedFps: round(span > 0 ? (s.length - 1) / span : 0),
       ms: {
+        frameInterval: dist(s.slice(1).map((x, i) => x.at - s[i].at)),
         pageRender: dist(col("page")), readback: dist(col("readback")), transfer: dist(col("transfer")),
-        queue: dist(col("queue")), backend: dist(col("backend")), ipc: dist(col("ipc")), write: dist(col("write")),
+        unpack: dist(col("unpack")), queue: dist(col("queue")), backend: dist(col("backend")), ipc: dist(col("ipc")), write: dist(col("write")),
         captureToTerminal: dist(col("total")),
       },
       bytesPerFrame: dist(col("bytes")),
@@ -628,6 +655,7 @@ export class Session {
       runs.some(run => run[key] !== view[key]) ? "mixed" : view[key];
     return {
       workload: { scene: this.o.scene, params: this.o.pageParams, fixedDt: this.o.fixedDt ?? 0, fpsCap: this.o.fps,
+        requestedFontSize: this.o.fastWindow?.fontSize, cpuPressurePercent: this.cpuPressurePercent,
         htmlSha256: this.host.htmlSha256, firstGameFrameMs: this.gameLoadMs === undefined ? undefined : round(this.gameLoadMs),
         warmupFrames, nativeEncoder: nativeStatus,
         // First page update to final output, including warm-up and any waiting between frames.
@@ -638,7 +666,10 @@ export class Session {
       display: { color: this.display.color, glyphs: this.display.glyphs, terminal: this.display.terminal, sync: this.display.sync, palette: this.display.paletteSource, reasons: this.display.reasons },
       pacing: { enabled: this.pacer.enabled, level: this.pacer.level, duty: round(this.pacer.duty), bytesPerSec: Math.round(this.pacer.rate), changes: this.paceLog },
       frames: { received: this.received, emitted: this.samples.length, droppedNewestWins: this.dropped, staleGeneration: this.stale },
-      transport: { frameWorker: this.frameWorker, deltaFrames: this.deltaFrames, bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)) },
+      transport: { frameWorker: this.frameWorker, deltaFrames: this.deltaFrames, residualFrames: this.residualFrames,
+        bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)),
+        fullBytesPerFrame: Math.round(this.fullBytes / Math.max(1, this.received)),
+        savedPercent: this.fullBytes ? round(100 * (1 - this.wireBytes / this.fullBytes)) : 0 },
       ...timing,
       inputToWriteProxyMs: this.inputLatency.length ? { n: this.inputLatency.length, ...dist(this.inputLatency) } : null,
       resizeRecoveryMs: this.resizeRecoveries.map(round),

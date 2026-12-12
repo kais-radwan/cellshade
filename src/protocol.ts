@@ -5,7 +5,7 @@
 //   4  u8   version (1)
 //   5  u8   format (1 = RGBA8 raster, rows bottom-up as glReadPixels returns them;
 //                   2 = octant cells: (2*cols) x rows RGBA8, even px = fg rgb + 2x4 pattern, odd px = bg rgb, bottom-up)
-//   6  u16  flags (bit 0 = lossless changed-pair encoding of octant cells)
+//   6  u16  flags (0 = full, 1 = changed pairs, 3 = per-cell residuals)
 //   8  u32  generation (bumped by the host on resize / backend change; stale frames are dropped)
 //   12 u32  frameId
 //   16 f64  captureTime (epoch ms, performance.timeOrigin + performance.now())
@@ -16,9 +16,12 @@
 //   36 f32  readbackMs (readPixels issue -> fence signalled -> bytes on the CPU)
 //   40 u32  inputSeq (highest input event applied before this frame was rendered)
 //   44 u32  reserved
-//   48 ...  pixels, or changed pairs relative to frameId-1 of the same generation.
-//           For each full 256-byte block, a little-endian 16-bit mask followed
-//           by the indicated 16-byte pairs in order. The tail is always literal.
+//   48 ...  pixels, or octant deltas relative to frameId-1 of the same generation.
+//           Pairs use a little-endian 16-bit mask per 256-byte block followed
+//           by the indicated 16-byte pairs. Residuals start with a literal
+//           width (7 or 8), then one tag byte per four cells and 0/2/3/literal
+//           bytes per cell. A zero tag byte and count N skip N+1 groups.
+//           Both formats end with a literal partial block. See sdk/pack.c.
 //
 // Everything that is not a frame (config, credits, input, hello, errors) travels as JSON text messages.
 
@@ -27,11 +30,13 @@ export const FRAME_VERSION = 1;
 export const FORMAT_RGBA8_BOTTOM_UP = 1;
 export const FORMAT_OCTANT_CELLS = 2;
 export const FRAME_HEADER_BYTES = 48;
+export const MIN_DELTA_BYTES = 64 * 1024; // smaller frames go directly to the socket
 export const MAX_FRAME_PIXELS = 4096 * 2304; // hard bound on accepted frame size
 
 export interface FrameHeader {
   format: number;
   delta?: boolean;
+  residuals?: boolean;
   generation: number;
   frameId: number;
   captureTime: number;
@@ -47,7 +52,7 @@ export function writeFrameHeader(view: DataView, h: FrameHeader): void {
   view.setUint32(0, FRAME_MAGIC, true);
   view.setUint8(4, FRAME_VERSION);
   view.setUint8(5, h.format);
-  view.setUint16(6, h.delta ? 1 : 0, true);
+  view.setUint16(6, h.delta ? (h.residuals ? 3 : 1) : 0, true);
   view.setUint32(8, h.generation, true);
   view.setUint32(12, h.frameId, true);
   view.setFloat64(16, h.captureTime, true);
@@ -69,9 +74,10 @@ export function readFrameHeader(buf: Uint8Array): FrameHeader {
   const format = view.getUint8(5);
   if (format !== FORMAT_RGBA8_BOTTOM_UP && format !== FORMAT_OCTANT_CELLS) throw new Error("unsupported pixel format");
   const flags = view.getUint16(6, true);
-  if (flags > 1 || (flags && format !== FORMAT_OCTANT_CELLS)) throw new Error("unsupported frame encoding");
+  if ((flags !== 0 && flags !== 1 && flags !== 3) || (flags && format !== FORMAT_OCTANT_CELLS))
+    throw new Error("unsupported frame encoding");
   const h: FrameHeader = {
-    format, delta: flags === 1,
+    format, delta: flags !== 0, residuals: flags === 3,
     generation: view.getUint32(8, true),
     frameId: view.getUint32(12, true),
     captureTime: view.getFloat64(16, true),
@@ -86,8 +92,12 @@ export function readFrameHeader(buf: Uint8Array): FrameHeader {
   if (h.stride !== h.width * 4) throw new Error("unexpected stride");
   const bytes = h.stride * h.height, received = buf.byteLength - FRAME_HEADER_BYTES;
   if (h.delta) {
-    const min = 2 * Math.floor(bytes / 256) + (bytes & 255);
-    if (h.width % 2 || received < min || received >= bytes || (received - min) % 16) throw new Error("invalid delta length");
+    const blocks = Math.floor(bytes / 256);
+    // A two-byte run covers up to 256 groups, or 32 complete blocks.
+    const min = (h.residuals ? 1 + 2 * Math.ceil(blocks / 32) : 2 * blocks) + (bytes & 255);
+    if (h.width % 2 || received < min || received >= bytes ||
+        (h.residuals ? bytes < MIN_DELTA_BYTES : (received - min) % 16))
+      throw new Error("invalid delta length");
   } else if (received !== bytes) throw new Error("frame length mismatch");
   return h;
 }
@@ -107,6 +117,8 @@ export type HostToPage =
       sampleGrid?: "fine" | "dots";
       /** The host can reconstruct lossless octant deltas before scheduling frames. */
       cellDeltas?: boolean;
+      /** The host also supports the per-cell delta encoding. */
+      cellResiduals?: boolean;
     }
   | { t: "credit" }
   | { t: "input"; seq: number; event: TerminalInputEvent };

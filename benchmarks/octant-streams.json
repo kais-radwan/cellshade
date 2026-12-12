@@ -1,0 +1,257 @@
+{
+  "units": "total bytes, including first frame",
+  "results": [
+    {
+      "name": "stream-calibration",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "20bccc3c6d0bcc9a459d1e28ad7e5828b6bb570dd9c88a0c81cea29c6dd70210",
+      "fullWire": 65252736,
+      "pairWire": 1476488,
+      "before": {
+        "wire": 1476488,
+        "regular": 754952,
+        "fast": 2694662
+      },
+      "after": {
+        "wire": 974477,
+        "regular": 735524,
+        "fast": 735524
+      }
+    },
+    {
+      "name": "stream-collision",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "80226f70f2dc8557fbd7a24d13713215988443a56bb3be4fc36256cb637b6746",
+      "fullWire": 65252736,
+      "pairWire": 14589912,
+      "before": {
+        "wire": 14589912,
+        "regular": 37221218,
+        "fast": 41558326
+      },
+      "after": {
+        "wire": 6134904,
+        "regular": 37035726,
+        "fast": 37035726
+      }
+    },
+    {
+      "name": "stream-ferrari",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "6cecae6c9cb1a447b370c66a1d23308456858b1481453f6f9c028c0eb4a16c1c",
+      "fullWire": 65252736,
+      "pairWire": 11489096,
+      "before": {
+        "wire": 11489096,
+        "regular": 30637094,
+        "fast": 37682674
+      },
+      "after": {
+        "wire": 5311780,
+        "regular": 30484938,
+        "fast": 30484938
+      }
+    },
+    {
+      "name": "stream-fine",
+      "size": "192x54",
+      "frames": 72,
+      "fittedSha256": "03f1ed978862723255b49fe9d158378345a068e3c8b6adf18c21420335049455",
+      "fullWire": 5975424,
+      "pairWire": 1773816,
+      "before": {
+        "wire": 1773816,
+        "regular": 7097172,
+        "fast": 8023343
+      },
+      "after": {
+        "wire": 1419597,
+        "regular": 7084752,
+        "fast": 7084752
+      }
+    },
+    {
+      "name": "stream-knot",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "26b0db558df14c0ec764cb6f320a7345c613814c78766800e15cd0734c709eb4",
+      "fullWire": 65252736,
+      "pairWire": 2326680,
+      "before": {
+        "wire": 2326680,
+        "regular": 1504130,
+        "fast": 5139725
+      },
+      "after": {
+        "wire": 1536973,
+        "regular": 1392633,
+        "fast": 1392633
+      }
+    },
+    {
+      "name": "stream-robot",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "ea1a1906e9a2b30a42f7dec812c58e6e4154d3f827b7bf1688926881789a98ba",
+      "fullWire": 65252736,
+      "pairWire": 8519720,
+      "before": {
+        "wire": 8519720,
+        "regular": 14726969,
+        "fast": 26226566
+      },
+      "after": {
+        "wire": 4649925,
+        "regular": 14569130,
+        "fast": 14569130
+      }
+    },
+    {
+      "name": "stream-tokyo",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "679f10d2a1aed0ad1633ba6c19d148ff2bbfd78ee5da95c70d6e1b8985526f76",
+      "fullWire": 65252736,
+      "pairWire": 17739560,
+      "before": {
+        "wire": 17739560,
+        "regular": 66020103,
+        "fast": 76795626
+      },
+      "after": {
+        "wire": 12693981,
+        "regular": 65673286,
+        "fast": 65673286
+      }
+    },
+    {
+      "name": "stream-world",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "bdd467428148fac05708555e50b4a2d8f8406a564946fe09f08ea3a830c02b3f",
+      "fullWire": 65252736,
+      "pairWire": 25791864,
+      "before": {
+        "wire": 25791864,
+        "regular": 69987290,
+        "fast": 96040689
+      },
+      "after": {
+        "wire": 13687949,
+        "regular": 69086902,
+        "fast": 69086902
+      }
+    },
+    {
+      "name": "auto-1219x315",
+      "size": "1219x315",
+      "frames": 70,
+      "fittedSha256": "00e1c31108291fed433066e7673eae55759373c26d725665abd4b716b0cfe1f1",
+      "fullWire": 215034960,
+      "pairWire": 75121894,
+      "before": {
+        "wire": 75121894,
+        "regular": 180668581,
+        "fast": 269164417
+      },
+      "after": {
+        "wire": 40597025,
+        "regular": 178076674,
+        "fast": 178076674
+      }
+    },
+    {
+      "name": "yaw-1219x315",
+      "size": "1219x315",
+      "frames": 70,
+      "fittedSha256": "50b163905887507c42c4bbf963b44282d9b0b12e7da8155332b88bd3758a8271",
+      "fullWire": 215034960,
+      "pairWire": 137912902,
+      "before": {
+        "wire": 137912902,
+        "regular": 206356867,
+        "fast": 498815655
+      },
+      "after": {
+        "wire": 88195724,
+        "regular": 202580757,
+        "fast": 202580757
+      }
+    },
+    {
+      "name": "river-960x266",
+      "size": "960x266",
+      "frames": 150,
+      "fittedSha256": "58e2d5491244b0a5d5b53fcd2fcade2ee1e9b4e3fbfabc3692e2eb974c7b6a37",
+      "fullWire": 306439200,
+      "pairWire": 304867880,
+      "before": {
+        "wire": 304867880,
+        "regular": 795317060,
+        "fast": 953459926
+      },
+      "after": {
+        "wire": 91509270,
+        "regular": 788967628,
+        "fast": 788967628
+      }
+    },
+    {
+      "name": "late-1",
+      "size": "960x266",
+      "frames": 72,
+      "fittedSha256": "ab98fd648d2055af3bd0cab38f8273dc319807817753f51566053b5bec68b727",
+      "fullWire": 147090816,
+      "pairWire": 147090816,
+      "before": {
+        "wire": 147090816,
+        "regular": 524248940,
+        "fast": 617757022
+      },
+      "after": {
+        "wire": 59996574,
+        "regular": 516586291,
+        "fast": 516586291
+      }
+    },
+    {
+      "name": "late-1.5",
+      "size": "640x177",
+      "frames": 72,
+      "fittedSha256": "193745bd8764cbbc050ef5400afa19272b0e022efa18ebeced0192c913248c20",
+      "fullWire": 65252736,
+      "pairWire": 65252736,
+      "before": {
+        "wire": 65252736,
+        "regular": 244811044,
+        "fast": 285511121
+      },
+      "after": {
+        "wire": 24889325,
+        "regular": 240915902,
+        "fast": 240915902
+      }
+    },
+    {
+      "name": "late-2",
+      "size": "480x133",
+      "frames": 72,
+      "fittedSha256": "3a9ae1e09810de43c8b80822ecb4ed64924c632a26f5a7f0fe4814cbf56247b6",
+      "fullWire": 36775296,
+      "pairWire": 36775296,
+      "before": {
+        "wire": 36775296,
+        "regular": 140401527,
+        "fast": 163140887
+      },
+      "after": {
+        "wire": 14070181,
+        "regular": 138170946,
+        "fast": 138170946
+      }
+    }
+  ]
+}

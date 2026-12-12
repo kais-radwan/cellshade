@@ -14,7 +14,7 @@ import { verifyHalves } from "./verify_cells";
 const { values: a } = parseArgs({ options: {
   dataset: { type: "string" }, repeat: { type: "string", default: "8" }, out: { type: "string" },
 } });
-if (!a.dataset) throw new Error("Supply --dataset DIR from three-terminal capture --raster 1x2");
+if (!a.dataset) throw new Error("Supply --dataset DIR from cellshade capture --raster 1x2");
 const repeat = Number(a.repeat);
 if (!Number.isSafeInteger(repeat) || repeat < 1) throw new Error("Invalid repeat count");
 const { source, data, grid } = loadHalfFrames(a.dataset);
@@ -22,7 +22,7 @@ const { cols, rows, width, height, frames } = source;
 const warmup = Math.min(30, Math.floor(frames / 5));
 const sourceSha256 = streamDigest(data);
 const native = nativeEncoder();
-if (!native) throw new Error("This comparison requires the native three-terminal encoder");
+if (!native) throw new Error("This comparison requires the native Cellshade encoder");
 const encode = native.encode_halves;
 const begin = Buffer.from("\x1b[?2026h"), end = Buffer.from("\x1b[0m\x1b[?2026l");
 const bracketBytes = begin.length + end.length;
@@ -126,4 +126,4 @@ const report = {
 const output = path.resolve(a.out ?? ".logs/blocks-" + cols + "x" + rows + "-" + Date.now() + ".json");
 fs.mkdirSync(path.dirname(output), { recursive: true });
 fs.writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
-console.log("Rasterminal time / three-terminal time", ratio.toFixed(3), "Report", output);
+console.log("Rasterminal time / Cellshade time", ratio.toFixed(3), "Report", output);

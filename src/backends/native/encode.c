@@ -1,4 +1,4 @@
-// Compact mode is byte-identical to the JS octant encoder. The screen record has the wire layout
+// Byte-identical to the JS octant encoder. The screen record has the wire layout
 // (bottom up, eight bytes per cell), with the colours that were actually drawn.
 // This makes the diff independent of the previous tolerance and avoids a frame copy.
 #include <stdint.h>
@@ -66,15 +66,10 @@ static int diff_avx2(const uint8_t *px, const uint8_t *shown, uint8_t *masks,
 
 // The next store overwrites the unused bytes. The output allocation includes
 // four bytes of padding, as does the flat UTF-8 glyph table.
-typedef struct { uint8_t bytes[4], len; } Digits;
+typedef struct { uint8_t bytes[4]; int len; } Digits;
 static Digits digits[256];
-static uint8_t padded[256][4];
 __attribute__((constructor)) static void init_digits(void) {
   for (int n = 0; n < 256; n++) {
-    padded[n][0] = '0' + n / 100;
-    padded[n][1] = '0' + n / 10 % 10;
-    padded[n][2] = '0' + n % 10;
-    padded[n][3] = ';';
     Digits *d = &digits[n];
     if (n >= 100) d->bytes[d->len++] = '0' + n / 100;
     if (n >= 10) d->bytes[d->len++] = '0' + (n / 10) % 10;
@@ -101,15 +96,6 @@ static inline uint8_t *put_num(uint8_t *out, int v) {
   return out;
 }
 
-// Local terminal only. Fixed-width decimal SGR fields trade a few extra
-// ASCII digits for independent stores and a predictable parser. Only
-// ordinary cursor moves, SGR and UTF-8 reach the terminal.
-static inline void padded_rgb(uint8_t *out, const uint8_t *c) {
-  memcpy(out, padded[c[0]], 4);
-  memcpy(out + 4, padded[c[1]], 4);
-  memcpy(out + 8, padded[c[2]], 4);
-}
-
 // The row can start or end in the middle of a mask byte.
 static inline unsigned row_mask(const uint8_t *masks, int base, int start, int end) {
   unsigned mask = masks[base >> 3];
@@ -129,10 +115,12 @@ static inline uint8_t *move_cursor(uint8_t *out, int row, int col, int skip) {
   return out;
 }
 
-// Keep this loop independent of the compact encoder's pen and run state.
-static int encode_local(const uint8_t *px, uint8_t *shown, const uint8_t *masks, int valid,
+// Carry the pens across unchanged cells and row boundaries, but start
+// each frame with both pens unknown (the HUD can change them).
+static int encode_exact(const uint8_t *px, uint8_t *shown, const uint8_t *masks, int valid,
                         int rows, int cols, int top, int left, uint8_t *out,
                         const uint32_t *offsets, const uint8_t *lengths, const uint8_t *bytes) {
+  int fg = -1, bg = -1;
   uint8_t *o = out;
   for (int r = 0; r < rows; r++) {
     int start = (rows - r - 1) * cols, end = start + cols, next = -1;
@@ -142,20 +130,42 @@ static int encode_local(const uint8_t *px, uint8_t *shown, const uint8_t *masks,
         int i = base + __builtin_ctz(mask);
         const uint8_t *src = px + i * 8;
         uint8_t *dst = shown + i * 8;
-        int p = glyph(src);
-        if (!p && valid && !glyph(dst) && rgb(src + 4) == rgb(dst + 4)) continue;
-        if (next != i) o = move_cursor(o, top + r, left + i - start, next < 0 ? -1 : i - next);
-        if (p) {
-          memcpy(o, "\033[38;2;", 7); padded_rgb(o + 7, src);
-          memcpy(o + 19, "48;2;", 5); padded_rgb(o + 24, src + 4);
-          o[35] = 'm';
-          memcpy(o + 36, bytes + offsets[p], 4);
-          o += 36 + lengths[p];
-        } else {
-          memcpy(o, "\033[48;2;", 7); padded_rgb(o + 7, src + 4);
-          o[18] = 'm'; o[19] = ' ';
-          o += 20;
+        int p = glyph(src), f = rgb(src), b = rgb(src + 4);
+        if (!p) {
+          if (valid && !glyph(dst) && b == (int)rgb(dst + 4)) continue;
+          // A space uses only the background. A full block can reuse
+          // the foreground for that same solid colour.
+          if (b != bg && b == fg) {
+            // Ten spaces save 20 bytes over ten full blocks, enough to
+            // pay for even a 19-byte background change. Count only cells
+            // we will actually write, without crossing a row boundary.
+            int k = 1;
+            while (k < 10 && i + k < end && !glyph(src + 8 * k) && (int)rgb(src + 8 * k + 4) == b &&
+                   (!valid || glyph(dst + 8 * k) || (int)rgb(dst + 8 * k + 4) != b)) k++;
+            if (k < 10) { p = 255; b = bg; }
+          }
+          f = fg;
+        } else if (p < 256) {
+          // Complementary octants exchange the two colours exactly.
+          // Prefer fewer SGR fields, then fewer UTF-8 bytes on a tie.
+          int keep = (f == fg) + (b == bg), swap = (b == fg) + (f == bg);
+          int flip = -(swap > keep || (swap == keep && lengths[p ^ 255] < lengths[p]));
+          int bits = (f ^ b) & flip;
+          f ^= bits; b ^= bits; p ^= flip & 255;
         }
+        if (next != i) o = move_cursor(o, top + r, left + i - start, next < 0 ? -1 : i - next);
+        if (f != fg) {
+          memcpy(o, "\033[38;2;", 7); o = put_rgb(o + 7, f); fg = f;
+          if (b != bg) {
+            memcpy(o, ";48;2;", 6); o = put_rgb(o + 6, b); bg = b;
+          }
+          *o++ = 'm';
+        } else if (b != bg) {
+          memcpy(o, "\033[48;2;", 7); o = put_rgb(o + 7, b); bg = b;
+          *o++ = 'm';
+        }
+        memcpy(o, bytes + offsets[p], 4);
+        o += lengths[p];
         memcpy(dst, src, 8);
         next = i + 1;
       }
@@ -191,18 +201,6 @@ static inline void emit(Pen *pen, int r, int c, int ch, int fg, int bg) {
   memcpy(out, pen->bytes + pen->offsets[ch], 4);
   pen->out = out + pen->lengths[ch];
   pen->row = r; pen->col = c + 1;
-}
-
-// At zero tolerance each run's colour is known immediately. Emit directly,
-// choosing exactly the same orientation (including tie-break) as decidePass.
-static inline void exact(Pen *pen, int r, int c, int p, const uint8_t *src) {
-  int f = rgb(src), b = rgb(src + 4);
-  if (!p) {
-    if (b != pen->bg && b == pen->fg) emit(pen, r, c, 255, b, -1);
-    else emit(pen, r, c, 0, -1, b);
-  } else if (p < 256 && (b == pen->fg) + (f == pen->bg) > (f == pen->fg) + (b == pen->bg)) {
-    emit(pen, r, c, p ^ 255, b, f);
-  } else emit(pen, r, c, p, f, b);
 }
 
 // Nonzero tolerance needs two passes: finish the colour boxes before
@@ -260,7 +258,7 @@ static inline void plan(Update *u, int p, const uint8_t *src, Run *fg, Run *bg,
 
 int encode_octants(const uint8_t *px, uint8_t *shown, uint8_t *masks, int valid, int rows, int cols,
                     int top, int left, int tol, uint8_t *out, const uint32_t *offsets, const uint8_t *lengths,
-                    const uint8_t *bytes, int glyphs, Update *updates, int *colors, int local) {
+                    const uint8_t *bytes, int glyphs, Update *updates, int *colors) {
   int count = rows * cols;
   int error;
 #ifdef HAVE_AVX2_TARGET
@@ -270,8 +268,8 @@ int encode_octants(const uint8_t *px, uint8_t *shown, uint8_t *masks, int valid,
 #endif
     error = diff_scalar(px, shown, masks, count, tol, valid, glyphs);
   if (error) return -1;
-  if (local && !tol)
-    return encode_local(px, shown, masks, valid, rows, cols, top, left, out, offsets, lengths, bytes);
+  if (!tol)
+    return encode_exact(px, shown, masks, valid, rows, cols, top, left, out, offsets, lengths, bytes);
 
   Pen pen = {out, offsets, lengths, bytes, top, left, -1, -1, -1, -1};
   int n = 0, runs = 0;
@@ -288,14 +286,9 @@ int encode_octants(const uint8_t *px, uint8_t *shown, uint8_t *masks, int valid,
         int p = glyph(src);
         // SIMD compared both colours. Ignore the hidden colour of spaces.
         if (!p && valid && !glyph(dst) && !differs(src + 4, dst + 4, tol)) continue;
-        if (!tol) {
-          exact(&pen, r, i - start, p, src);
-          memcpy(dst, src, 8);
-        } else {
-          Update *u = &updates[n++];
-          u->cell = i; u->row = r;
-          plan(u, p, src, &fg, &bg, span, &runs, colors);
-        }
+        Update *u = &updates[n++];
+        u->cell = i; u->row = r;
+        plan(u, p, src, &fg, &bg, span, &runs, colors);
       }
     }
   }

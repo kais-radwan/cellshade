@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// three-terminal CLI: demo | bench | doctor
+// Cellshade command-line entry point.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -51,29 +51,54 @@ const { values: a, positionals } = parseArgs({
 });
 
 const cmd = positionals[0] ?? "demo";
-const usage = `three-terminal — Three.js scenes rendered as UTF-8 text + 24-bit ANSI
+const usage = `Cellshade — live Three.js scenes in the terminal with Unicode and ANSI colour
 
-  three-terminal demo  [--scene world|calibration|gltf] [--backend octant|half-block|glyph-fit|aniterm[,..]] [--grid 120x34]
-  three-terminal demo --scene gltf [--param model=LittlestTokyo.glb] [--autopilot]  (files under .eval/assets/)
-  three-terminal demo --scene river [--html ../3d-scene/index.html] [--param hour=17]  (3d-scene build)
-  three-terminal demo --scene river --backend rasterminal,half-block  (requires scripts/setup-bench.sh blocks)
-  three-terminal bench [--scene world] [--backend ..] [--grid 160x45] [--seconds 10 | --frames N] [--sink]
-                       --frames waits for assets and advances the camera at 1/60 s per emitted frame
-  three-terminal serve [--scene world]       (same app in a normal browser tab, for comparison)
-  three-terminal capture --scene world --out DIR [--param model=x.glb] [--grid 160x40] [--raster 8x16] [--frames 24]
-  three-terminal doctor
+  cellshade demo [--scene world|calibration|gltf|turntable|river] [--autopilot]
+  cellshade bench [--grid 160x45] [--seconds 10 | --frames N] [--sink] [--stats file.json]
+  cellshade doctor                Show terminal capabilities and Chromium renderers
+  cellshade serve [--scene world] Print a local URL for the browser view
+  cellshade capture --out DIR [--scene world] [--grid 160x40] [--raster 8x16] [--frames 24]
 
-Display: --colors auto|truecolor|256|16|8|mono   --glyphs auto|octant|legacy13|quadrant|halfblock|ascii
-         (auto = probed: XTVERSION, DA2, DECRQSS, XTGETTCAP, OSC 4, tmux client, terminfo; see \`doctor\`)
-         --pace off|auto (off by default, auto trades colour and resolution for fps)
-         --tolerance N (default 0, draw fitted colours exactly)  --dither auto|on|off
-Options: --fps N (credit cap, default 60)  --angle default|gl|vulkan  --glyphs also takes the worker's blocks|sextants|octants|full
-         --max-cols N  --ss N (half-block supersampling)  --sample-px N|auto (octant: px per sample edge)  --sampling auto|fine|dots (octant fit grid; auto: dots for cells under 8 px)  --simplicity X --hysteresis X (octant fit)  --threads N (torch CPU threads)
-         --stats file.json  --autopilot (scripted camera)
-Window:  --term fast [--font-size N] [--windowed]  local UTF-8/ANSI terminal (default 1 = 2x4 px, +/- zoom, F11 fullscreen)
-         --font-size N [--term ghostty|alacritty|kitty|foot|wezterm|xfce4-terminal|xterm] [--windowed]
-         run in a fresh window and print the result here (fullscreen where supported, terminal config untouched)
-In the demo: WASD move, drag or arrows to look, Shift run, b next backend, p pause, i HUD, r repaint, q/Esc quit.`;
+From a checkout, run "bun run cellshade" followed by the command and options.
+
+Examples
+  cellshade demo --term fast --font-size 1.5 --angle vulkan
+  cellshade demo --scene gltf --param model=LittlestTokyo.glb --autopilot
+  cellshade demo --scene river --html ../3d-scene/index.html --param hour=17.8
+  cellshade bench --backend octant --frames 180 --sink
+
+Scenes and timing
+  --scene NAME        Defaults to the courtyard (world). Models go in .eval/assets/.
+  --html PATH         Single-file 3d-scene build for River
+  --param KEY=VALUE   Scene parameter, repeatable
+  --autopilot         Scripted camera (automatic in bench)
+  --fps N             Frame cap, default 60
+  --frames N          In bench, wait for assets and advance 1/60 s per emitted frame
+  --angle default|gl|vulkan
+
+Display
+  --backend LIST      Cycle with b, default octant,half-block
+                      Optional glyph-fit and aniterm need scripts/setup.sh
+                      Optional rasterminal needs scripts/setup-bench.sh blocks
+  --colors auto|truecolor|256|16|8|mono
+  --glyphs auto|octant|legacy13|quadrant|halfblock|ascii
+                      Worker tiers include blocks, sextants, octants and full
+  --pace off|auto     Off by default. Auto trades colour and resolution for speed.
+  --tolerance N       Default 0 preserves the fitted colours in truecolor mode
+  --dither auto|on|off   --grid COLSxROWS   --max-cols N
+  --sampling auto|fine|dots   --sample-px N|auto   --simplicity X   --hysteresis X
+  --ss N              Half-block supersampling
+  --threads N         PyTorch CPU threads
+
+Windows
+  --term fast [--font-size N] [--windowed]    Built-in ANSI viewer, default size 1
+  --term ghostty|alacritty|kitty|foot|wezterm|xfce4-terminal|xterm
+  --font-size N       Opens a fresh window. Fast uses size 1 for 2x4 px cells.
+  --windowed          Skip fullscreen where supported
+
+Courtyard controls
+  WASD move, Shift run, drag or arrows look, b cycle backends, p pause, i HUD,
+  r repaint, q/Esc quit. In Fast, use +/- to zoom and F11 for fullscreen.`;
 
 if (a.help) { console.log(usage); process.exit(0); }
 
@@ -138,7 +163,7 @@ function printSummary(s: DemoStats) {
   for (const r of s.runs ?? [{ ...s, frames: s.frames.emitted, cellPx: s.terminal?.cellPx }]) {
     const fps = r.frames < 2 ? "too few frames for FPS" : `${r.emittedFps} emitted fps`;
     const px = r.cellPx ? ` of ${r.cellPx.w}x${r.cellPx.h} px` : "";
-    console.log(`three-terminal: ${r.backend} at ${r.grid} cells${px}, ${r.capture} game px, ${fps}, ` +
+    console.log(`cellshade: ${r.backend} at ${r.grid} cells${px}, ${r.capture} game px, ${fps}, ` +
       `write p50 ${r.ms.write.p50} ms, capture->terminal p50 ${r.ms.captureToTerminal.p50} ms, ${r.frames} frames`);
   }
   if (s.inputToWriteProxyMs) console.log(`input->write p95 ${s.inputToWriteProxyMs.p95} ms (software proxy)`);
@@ -158,7 +183,7 @@ async function relaunchInWindow() {
     hold: cmd === "doctor", env: { TT_IN_WINDOW: "1" }, // doctor's report is only on screen: keep the window open
   });
   if (cmd !== "doctor") {
-    if (!fs.existsSync(statsFile)) { console.error(`three-terminal: the window closed without writing stats (exit ${code})`); process.exit(1); }
+    if (!fs.existsSync(statsFile)) { console.error(`cellshade: the window closed without writing stats (exit ${code})`); process.exit(1); }
     const stats = JSON.parse(fs.readFileSync(statsFile, "utf8"));
     if (cmd === "bench") console.log(JSON.stringify(stats, null, 2)); else printSummary(stats);
     if (!a.stats) fs.rmSync(statsFile, { force: true });

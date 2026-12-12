@@ -1,14 +1,18 @@
 {
-  "name": "three-terminal",
+  "name": "cellshade",
+  "description": "Render live Three.js scenes in a terminal with Unicode glyphs and ANSI colour.",
   "private": true,
   "type": "module",
   "bin": {
+    "cellshade": "./src/cli.ts",
     "three-terminal": "./src/cli.ts"
   },
   "scripts": {
+    "cellshade": "bun src/cli.ts",
     "demo": "bun src/cli.ts demo",
     "doctor": "bun src/cli.ts doctor",
     "bench": "bun src/cli.ts bench",
+    "bench:streams": "bun tools/compare-streams.ts",
     "bench:terminals": "bun tools/terminal-matrix.ts",
     "bench:3d": "bun tools/compare-3d.ts",
     "bench:blocks": "bun tools/compare-blocks.ts"

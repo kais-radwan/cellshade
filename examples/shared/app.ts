@@ -1,5 +1,5 @@
 // Minimal application shell shared by the examples. The same scene code runs in a normal browser tab
-// (window-sized canvas, DOM input) or under three-terminal (host-sized canvas, terminal input via the SDK).
+// (window-sized canvas, DOM input) or under Cellshade (host-sized canvas, terminal input via the SDK).
 import * as THREE from "three";
 import { createTerminalBridge, type TerminalConfig, type TerminalInputEvent } from "../../src/sdk/bridge";
 

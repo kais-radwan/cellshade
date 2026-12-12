@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""three-terminal glyph worker: externally rendered RGBA frames in, Aniterm ANSI diff bytes out.
+"""Cellshade glyph worker: externally rendered RGBA frames in, Aniterm ANSI diff bytes out.
 
 No video file, decoder, audio or ffmpeg is involved. The host streams frames over stdin and writes the
 returned bytes to the terminal itself (single writer). Two backends share the pinned upstream code:

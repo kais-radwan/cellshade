@@ -12,6 +12,10 @@ const grid = { cols: 37, rows: 9, top: 2, left: 3 }; // all glyphs + partial SIM
 test("the fast shader's octant bits match the reference atlas at sizes 1 and 2", async () => {
   const data = await Bun.file(import.meta.dir + "/glyphs/masks-8x16.npy").arrayBuffer();
   const masks = new Float32Array(data, 10 + new DataView(data).getUint16(8, true));
+  // Fractional sizes use the font atlas. Complementing the glyph and
+  // exchanging pens must preserve every sample there as well.
+  for (let i = 0; i < 256 * 128; i++)
+    if (masks[i] + masks[i ^ (255 << 7)] !== 1) throw Error("non-complementary octant masks");
   for (const scale of [1, 2]) {
     for (let code = 0; code < 256; code++) {
       for (let y = 0; y < 4 * scale; y++) for (let x = 0; x < 2 * scale; x++) {
@@ -84,10 +88,8 @@ test("local SGR keeps every visible octant color through sparse changes, resets 
     return new TextDecoder("utf-8", { fatal: true }).decode(ansi);
   }
   const first = await draw();
-  if (nativeEncoder()) {
-    expect(first).toContain("\x1b[38;2;001;023;254;48;2;254;003;017m" + GLYPH_CHARS[1]);
-    expect(first).toContain("\x1b[48;2;255;000;000m ");
-  }
+  expect(first).toContain("\x1b[38;2;1;23;254;48;2;254;3;17m" + GLYPH_CHARS[1]);
+  expect(first).toContain("\x1b[48;2;255;0;0m ");
   px[0] ^= 7; // hidden foreground of a space
   expect(await draw()).toBe("");
   for (const i of [0, 1, 3, 9, grid.cols - 1, grid.cols, grid.cols * grid.rows - 1]) px[8*i+4] ^= 99;
@@ -98,6 +100,52 @@ test("local SGR keeps every visible octant color through sparse changes, resets 
   expect((await draw()).length).toBeGreaterThan(0);
   await b.reset(grid);
   expect((await draw()).length).toBeGreaterThan(0);
+});
+
+test("shorter octant complements reuse both pens and prefer a saved SGR over a shorter glyph", async () => {
+  const g = { cols: 7, rows: 1, left: 0, top: 0 };
+  const px = Uint8Array.of(
+    1,2,3,3, 4,5,6,0,   1,2,3,63, 4,5,6,0,    1,2,3,15, 4,5,6,0,
+    0,0,0,0, 1,2,3,0,   0,0,0,0, 4,5,6,0,     4,5,6,3, 1,2,3,0,
+    4,5,6,15, 7,8,9,0,
+  );
+  const expected = "\x1b[1;1H\x1b[38;2;4;5;6;48;2;1;2;3m▆▂▄ █" + GLYPH_CHARS[3] + "\x1b[48;2;7;8;9m▀";
+  for (const native of [false, true]) {
+    const b = new OctantBackend();
+    b.useNative = native;
+    await b.reset(g);
+    const { ansi } = await b.render(px, 2*g.cols, g.rows);
+    expect(new TextDecoder().decode(ansi)).toBe(expected);
+    const screen = new AnsiScreen(g.cols, g.rows);
+    screen.write(ansi);
+    verifyCells(px, screen, g);
+    expect((await b.render(px, 2*g.cols, g.rows)).ansi.length).toBe(0);
+  }
+});
+
+test("solid runs pay for a new background only when enough spaces are being written", async () => {
+  const g = { cols: 11, rows: 1, top: 0, left: 0 };
+  const px = new Uint8Array(g.cols * 8);
+  px.set([255, 128, 140, 15, 1, 2, 3, 0]);
+  for (let i = 1; i < g.cols; i++) px.set([255, 128, 140], i * 8 + 4);
+  for (const native of [false, true]) {
+    const b = new OctantBackend(1, 0);
+    b.useNative = native;
+    const screen = new AnsiScreen(g.cols, g.rows);
+    await b.reset(g);
+    const draw = async (cells: Uint8Array) => {
+      const { ansi } = await b.render(cells, 2 * g.cols, 1);
+      screen.write(ansi);
+      verifyCells(cells, screen, g);
+      return new TextDecoder().decode(ansi);
+    };
+    expect(await draw(px)).toEndWith("\x1b[48;2;255;128;140m" + " ".repeat(10));
+    const nine = px.slice();
+    nine[0] = 0;
+    for (let i = 1; i < 10; i++) nine[i * 8 + 4] = 0;
+    await draw(nine);
+    expect(await draw(px)).toEndWith("█".repeat(9));
+  }
 });
 
 test("native, local and reference encoders reject invalid inputs without changing their screen record", async () => {

@@ -39,7 +39,7 @@ runApp((renderer) => {
     g.beginPath(); g.arc(w * 0.82, band * 4.5 + band / 2, r, 0, Math.PI * 2); g.stroke();
     g.fillStyle = "#ff0"; g.font = `bold ${Math.round(band * 0.5)}px sans-serif`; g.textBaseline = "top";
     g.fillText("TOP-LEFT", 4, 4);
-    g.fillStyle = "#fff"; g.fillText("three-terminal calibration", 8, band * 4.4);
+    g.fillStyle = "#fff"; g.fillText("Cellshade calibration", 8, band * 4.4);
     tex.needsUpdate = true;
   };
 

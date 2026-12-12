@@ -52,7 +52,7 @@ export class PageHost {
       if (!built.success) throw new Error("bundle failed:\n" + built.logs.join("\n"));
       this.bundle = await built.outputs[0].text();
     }
-    const page = `<!doctype html><meta charset="utf-8"><title>three-terminal</title>
+    const page = `<!doctype html><meta charset="utf-8"><title>Cellshade</title>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block}</style>
 <script type="module" src="/app.js"></script>`;
 
@@ -121,7 +121,7 @@ export class PageHost {
   get connected() { return this.socket !== null; }
 
   launchBrowser(angle: string, binary = "chromium") {
-    this.profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "three-terminal-chromium-"));
+    this.profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "cellshade-chromium-"));
     this.browser = Bun.spawn([binary, ...chromiumFlags(angle, this.profileDir), this.url], { stdout: "ignore", stderr: Bun.file(this.logFile) });
   }
 

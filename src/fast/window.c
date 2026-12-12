@@ -115,7 +115,7 @@ int open_window(int windowed, const char *font, const uint32_t *codes, float *at
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-  window = SDL_CreateWindow("three-terminal | ANSI", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+  window = SDL_CreateWindow("Cellshade | ANSI", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                             1200, 680, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
                             (windowed ? 0 : SDL_WINDOW_FULLSCREEN_DESKTOP));
   if (!window) goto fail;

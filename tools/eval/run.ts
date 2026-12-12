@@ -135,7 +135,7 @@ for (const s of sequences) {
     fs.writeFileSync(file, shown);
   }
 }
-fs.writeFileSync(path.join(outDir, "encode.json"), JSON.stringify({ bytes, fitTimes, fitter: a.chafa ? "chafa" : "three-terminal", threads: a.chafa ? Number(a.threads) : undefined, simplicity: +a.simplicity!, hysteresis: +a.hysteresis!, downsample: +a.downsample!, fx }));
+fs.writeFileSync(path.join(outDir, "encode.json"), JSON.stringify({ bytes, fitTimes, fitter: a.chafa ? "chafa" : "cellshade", threads: a.chafa ? Number(a.threads) : undefined, simplicity: +a.simplicity!, hysteresis: +a.hysteresis!, downsample: +a.downsample!, fx }));
 
 const py = Bun.spawnSync([path.join(ROOT, ".venv/bin/python"), "-I", path.join(import.meta.dir, "metrics.py"),
   "--dataset", a.dataset!, "--results", outDir, "--seqs", names.join(","), ...(a.sheets ? ["--sheets"] : []),

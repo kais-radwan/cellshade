@@ -9,7 +9,8 @@ import { parseArgs } from "node:util";
 import fs from "node:fs";
 import { GLYPH_CHARS, OctantBackend } from "../src/backends/octant";
 import { HalfBlockBackend } from "../src/backends/halfblock";
-import { FORMAT_RGBA8_BOTTOM_UP } from "../src/protocol";
+import { FORMAT_OCTANT_CELLS, FORMAT_RGBA8_BOTTOM_UP } from "../src/protocol";
+import { PacketReplay } from "./packet-replay";
 import { nativeEncoder, nativeStatus } from "../src/backends/native";
 import { headlessCaps } from "../src/caps";
 import { AnsiScreen } from "../src/fast/screen";
@@ -23,8 +24,8 @@ if (!Number.isInteger(BASE_TOL) || BASE_TOL < 0 || BASE_TOL > 255) throw new Err
 let TOL = BASE_TOL; // --vary-tol: a new tolerance every frame (as rate control does), checked against that frame's
 
 // --compare DIR: frames dumped with TT_DUMP=DIR (bench/demo) go through the native and the JS encoder side by side,
-// at a varying tolerance or a fixed --tol. The local terminal uses longer SGR parameters, so check its
-// decoded screen separately and keep the byte comparison for the compact encoder.
+// at a varying tolerance or a fixed --tol. Check the complete transport round trip
+// before feeding the reconstructed bytes to the native encoder.
 if (a.compare) {
   if (!nativeEncoder()) { console.log(`native encoder ${nativeStatus}`); process.exit(1); }
   const dir = a.compare, grid = JSON.parse(fs.readFileSync(`${dir}/grid.json`, "utf8"));
@@ -32,6 +33,7 @@ if (a.compare) {
   if (!files.length) throw new Error(`no frames in ${dir}`);
   const terminal = new AnsiScreen(grid.cols + grid.left, grid.rows + grid.top);
   const ss = grid.format === FORMAT_RGBA8_BOTTOM_UP ? grid.width / grid.cols : 0;
+  const transport = new PacketReplay();
   const backend = () => ss ? new HalfBlockBackend(ss) : new OctantBackend(1, 2);
   const nat = backend(), js = backend();
   const local = a.fast && !ss ? new OctantBackend() : null;
@@ -44,10 +46,11 @@ if (a.compare) {
   let tn = 0, tj = 0, bytes = 0, localMs = 0, localBytes = 0;
   for (let f = 0; f < files.length; f++) {
     const px = fs.readFileSync(`${dir}/${files[f]}`);
+    const decoded = grid.format === FORMAT_OCTANT_CELLS ? transport.frame(px, grid) : px;
     const tol = a.tol === undefined ? [2, 2, 6, 16, 4, 0][Math.floor(f / 7) % 6] : BASE_TOL;
     nat.setTolerance(tol); js.setTolerance(tol);
     let t = performance.now();
-    const a1 = (await nat.render(px, grid.width, grid.height)).ansi;
+    const a1 = (await nat.render(decoded, grid.width, grid.height)).ansi;
     tn += performance.now() - t; t = performance.now();
     const a2 = (await js.render(px, grid.width, grid.height)).ansi;
     tj += performance.now() - t;
@@ -63,6 +66,7 @@ if (a.compare) {
         const start = performance.now();
         const { ansi } = await local.render(px, grid.width, grid.height);
         localMs += performance.now() - start;
+        if (Buffer.compare(ansi, a1)) throw new Error("fast and regular ANSI streams differ");
         localBytes += ansi.length;
         localScreen.write(ansi);
         verifyCells(px, localScreen, grid, tol);
@@ -73,6 +77,8 @@ if (a.compare) {
   console.log(`ok: ${files.length} frames ${grid.cols}x${grid.rows} identical, decoded cells verified (tol ${a.tol ?? "varying"}), ${(bytes / files.length / 1024).toFixed(0)} KB/frame; ` +
     `native ${(tn / files.length).toFixed(2)} ms/frame, JS ${(tj / files.length).toFixed(2)} ms/frame`);
   console.log("ANSI bodies SHA-256", hash.digest("hex"));
+  const { fullBytes, wireBytes, residualFrames } = transport;
+  if (fullBytes) console.log(`Transport verified, ${residualFrames} residual frames, ${Math.round(wireBytes / files.length)} bytes/frame, ${(100 * (1 - wireBytes / fullBytes)).toFixed(2)}% below full frames`);
   if (local) console.log(`Fast ANSI verified for ${files.length} frames, ${(localBytes / files.length / 1024).toFixed(0)} KB/frame, ${(localMs / files.length).toFixed(2)} ms/frame to encode`);
   process.exit(0);
 }

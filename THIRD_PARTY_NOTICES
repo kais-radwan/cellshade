@@ -1,4 +1,4 @@
-three-terminal uses, without modification:
+Cellshade uses the following projects.
 
 - Aniterm (https://github.com/cheese-cakee/aniterm), pinned at the commit in upstream/ANITERM_COMMIT.
   MIT License, Copyright (c) the Aniterm authors. Fetched by scripts/setup.sh, not vendored.
@@ -8,4 +8,7 @@ three-terminal uses, without modification:
   any packaged release.
 - three.js (https://threejs.org), MIT License, Copyright (c) 2010-2026 three.js authors.
 
-All example scenes and textures are original and generated procedurally in code.
+The bundled courtyard and calibration scenes are generated in code. The glTF
+viewer and turntable load models supplied by the user. The River screenshot
+in docs/ shows the separate 3d-scene game. Its build and source assets are
+not included in this repository.

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "three-terminal",
+      "name": "cellshade",
       "dependencies": {
         "three": "^0.187.0",
       },

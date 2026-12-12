@@ -10,8 +10,8 @@ const { ptr, i32 } = FFIType;
 
 const SYMBOLS = {
   encode_halves: { args: [ptr, ptr, i32, i32, i32, i32, i32, i32, i32, ptr], returns: i32 },
-  // pixels, shown, masks, valid, rows, cols, top, left, tolerance, output, glyph table, update records, run colours, local SGR
-  encode_octants: { args: [ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr, i32], returns: i32 },
+  // pixels, shown, masks, valid, rows, cols, top, left, tolerance, output, glyph table, update records, run colours
+  encode_octants: { args: [ptr, ptr, ptr, i32, i32, i32, i32, i32, i32, ptr, ptr, ptr, ptr, i32, ptr, ptr], returns: i32 },
 } as const;
 
 export type NativeEncoder = ReturnType<typeof dlopen<typeof SYMBOLS>>["symbols"];

@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { nativeEncoder } from "../src/backends/native";
 import { libraryPath, RasterminalBackend } from "../src/backends/rasterminal";
 import { headlessCaps } from "../src/caps";
 import { AnsiScreen } from "../src/fast/screen";
@@ -14,6 +15,9 @@ import { loadHalfFrames } from "./block-frames";
 import { verifyHalves } from "./verify_cells";
 
 test("switching during a terminal write keeps each backend's frames and resolution separate", async () => {
+  // Keep first-use compilation out of the simulated frame timings. A long
+  // first frame can trigger a separate HUD write before the third frame.
+  nativeEncoder();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "switch-"));
   const labels: string[] = [];
   // Simulate the browser credit protocol and a slow tty. Use the actual session

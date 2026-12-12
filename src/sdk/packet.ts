@@ -1,14 +1,16 @@
 // The optional SIMD module is bundled as text so an SDK build is still one
 // browser script. Its source and rebuild command live in pack.c.
 import binary from "./pack.wasm.txt" with { type: "text" };
-import { FRAME_HEADER_BYTES as HEADER } from "../protocol";
+import { FRAME_HEADER_BYTES as HEADER, MIN_DELTA_BYTES } from "../protocol";
 
 type Packer = {
   memory: WebAssembly.Memory;
   pack(current: number, previous: number, output: number, bytes: number): number;
+  residuals(current: number, previous: number, output: number, bytes: number): number;
+  expand(base: number, wire: number, length: number, bytes: number): number;
 };
 
-function loadPacker(): Packer | null {
+export function loadPacker(): Packer | null {
   try {
     const module = new WebAssembly.Module(Uint8Array.from(atob(binary), (c) => c.charCodeAt(0)));
     return new WebAssembly.Instance(module).exports as Packer;
@@ -23,8 +25,9 @@ export class FramePacket {
   private previous = -1;
   private size = 0;
   private fullFrames = 0;
+  residuals = false;
 
-  reset() { this.previous = -1; this.fullFrames = 0; }
+  reset() { this.previous = -1; this.fullFrames = 0; this.residuals = false; }
 
   /** Return a view for gl.getBufferSubData, with room for a header before it. */
   pixels(bytes: number, allowDeltas: boolean, acquire?: (size: number) => Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
@@ -32,18 +35,20 @@ export class FramePacket {
     // When the mask was larger than a full frame, briefly read straight
     // into worker-owned storage. Reprobe with a fresh full base, so changing
     // back to sparse motion can never reference a detached readback.
-    if (acquire && (!allowDeltas || bytes < 65536 || this.fullFrames > 0 || this.codec === null)) {
+    if (acquire && (!allowDeltas || bytes < MIN_DELTA_BYTES || this.fullFrames > 0 || this.codec === null)) {
       if (this.fullFrames) this.fullFrames--;
       this.previous = -1;
       this.size = 0;
       this.current = acquire(size);
       return this.current.subarray(HEADER);
     }
-    if (allowDeltas && bytes >= 65536) {
+    if (allowDeltas && bytes >= MIN_DELTA_BYTES) {
       if (this.codec === undefined) this.codec = loadPacker();
       if (this.codec) {
         const memory = this.codec.memory;
-        const extra = 3 * size + 2 * Math.floor(bytes / 256) - memory.buffer.byteLength;
+        // Two readbacks and space for a width byte, one tag per four
+        // cells, and all cells literal in the worst case.
+        const extra = 3 * size + 1 + 8 * Math.floor(bytes / 256) - memory.buffer.byteLength;
         if (extra > 0) {
           try { memory.grow(Math.ceil(extra / 65536)); }
           catch {
@@ -66,14 +71,19 @@ export class FramePacket {
   }
 
   /** Complete message storage, with the header still to be written. */
-  finish(): Uint8Array<ArrayBuffer> {
+  finish(allowResiduals = false): Uint8Array<ArrayBuffer> {
+    this.residuals = false;
     if (!this.size) return this.current;
     const previous = this.previous;
     this.previous = this.current.byteOffset;
     if (previous < 0) return this.current;
     const output = 2 * this.size;
-    const n = this.codec!.pack(this.previous + HEADER, previous + HEADER, output + HEADER, this.size - HEADER);
+    const bytes = this.size - HEADER;
+    const compact = allowResiduals && this.codec!.residuals(this.previous + HEADER, previous + HEADER, output + HEADER, bytes);
+    this.residuals = !!compact;
+    const n = compact || this.codec!.pack(this.previous + HEADER, previous + HEADER, output + HEADER, bytes);
     if (n + HEADER >= this.size) {
+      this.residuals = false;
       this.fullFrames = 8;
       return this.current;
     }
