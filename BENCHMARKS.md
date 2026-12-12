@@ -167,6 +167,57 @@ node tools/bench-tty3d.mjs --grid 320x80  --frames 300 --repeat 3
 node tools/bench-tty3d.mjs --grid 940x260 --frames 300 --repeat 3
 ```
 
+## Live River octants
+
+The fast window receives UTF-8 glyphs and truecolor ANSI. On the i7-1185G7 and Iris Xe laptop
+above, the same game build ran in a private 1920×1080 Weston GL display on battery. Each row
+compares two 10-second runs per build, alternating the order across pairs. Size 1 ran in the
+order baseline, updated, updated, baseline. Size 2 used the opposite order. The baseline was
+`f1a442c`. [Individual runs, timing samples and hashes](benchmarks/river-octants.json)
+
+| Font size | Cells | Game pixels | Baseline FPS | Updated FPS | Capture to terminal p50 | Capture to terminal p95 |
+|---|---|---|---:|---:|---:|---:|
+| 1 | 960×266 | 1920×1064 | 13.90 | 22.02 | 102.0 → 87.8 ms | 130.4 → 110.3 ms |
+| 2 | 480×133 | 960×532 | 31.14 | 37.82 | 42.0 → 36.3 ms | 59.4 → 51.3 ms |
+
+FPS is the mean emitted rate after warm-up. Each latency column averages the two runs' percentiles.
+The latency clock starts when the game finishes submitting its draw commands and stops when the
+terminal write returns. Physical refresh and input-to-photon latency require separate measurement.
+All 2,057 received frames were emitted at zero tolerance. Power and background load affect these results.
+
+```bash
+scripts/bench-headless.sh bun src/cli.ts bench --scene river --angle vulkan --term fast --font-size 1 --seconds 10 --stats .logs/river-1.json
+scripts/bench-headless.sh bun src/cli.ts bench --scene river --angle vulkan --term fast --font-size 2 --seconds 10 --stats .logs/river-2.json
+```
+
+For a separate timing run, add `--param gpuprof=1`. Check `.logs/page.log` for 60-frame averages.
+On supported GPUs the timer queries cover the game, fit passes and GPU readback. Fence age
+includes earlier work waiting on the GPU. The log also reports the time spent copying the
+signaled buffer into JavaScript and how often a newer capture was already in flight.
+
+During development the game used about 40 ms of GPU time per frame at size 1, the octant
+passes about 4 ms, and the terminal draw about 0.6 ms. Disabling the final window draw while
+keeping ANSI parsing raised throughput from 20.2–21.4 to 23.4 FPS. Using one GPU readback slot
+dropped it to 14.7 FPS. In a separate run, alternating the window swap between the main thread
+and a helper gave 20.44 and 20.68 completed swaps per second respectively. The main thread
+keeps ownership of the GL context.
+
+About 96% of cells changed in motion. A one-bit-per-cell mask alone costs 1.56% of a complete
+eight-byte-per-cell frame. That leaves little room for a GPU packing pass. The worker reuses
+transfer buffers and skips compression for short stretches of dense motion.
+
+For an exact replay, save the fitted cells in an empty directory. The following recording uses
+about 300 MiB. The checker compares the native and JavaScript compact encoders byte for byte,
+then independently decodes the local ANSI stream and checks its glyphs and visible RGB values.
+All 150 River frames passed, along with 70 walking and 70 turning frames from the courtyard.
+Nine pairs of screen captures also matched byte for byte across a River frame, a sparse update
+and a glyph chart at sizes 1, 1.5 and 2.
+
+```bash
+TT_DUMP=.eval/dumps/river-960x266 bun src/cli.ts bench --scene river --angle vulkan --sink --grid 960x266 --sampling dots --sample-px 1 --frames 150
+bun tools/encoder_check.ts --compare .eval/dumps/river-960x266 --tol 0 --fast
+```
+
 ## River encoder comparison
 
 The game runs in Chromium from `../3d-scene/index.html`. Both encoders receive the same recorded

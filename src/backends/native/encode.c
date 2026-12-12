@@ -1,4 +1,4 @@
-// Byte-identical to the JS octant encoder. The screen record has the wire layout
+// Compact mode is byte-identical to the JS octant encoder. The screen record has the wire layout
 // (bottom up, eight bytes per cell), with the colours that were actually drawn.
 // This makes the diff independent of the previous tolerance and avoids a frame copy.
 #include <stdint.h>
@@ -68,8 +68,13 @@ static int diff_avx2(const uint8_t *px, const uint8_t *shown, uint8_t *masks,
 // four bytes of padding, as does the flat UTF-8 glyph table.
 typedef struct { uint8_t bytes[4], len; } Digits;
 static Digits digits[256];
+static uint8_t padded[256][4];
 __attribute__((constructor)) static void init_digits(void) {
   for (int n = 0; n < 256; n++) {
+    padded[n][0] = '0' + n / 100;
+    padded[n][1] = '0' + n / 10 % 10;
+    padded[n][2] = '0' + n % 10;
+    padded[n][3] = ';';
     Digits *d = &digits[n];
     if (n >= 100) d->bytes[d->len++] = '0' + n / 100;
     if (n >= 10) d->bytes[d->len++] = '0' + (n / 10) % 10;
@@ -96,6 +101,69 @@ static inline uint8_t *put_num(uint8_t *out, int v) {
   return out;
 }
 
+// Local terminal only. Fixed-width decimal SGR fields trade a few extra
+// ASCII digits for independent stores and a predictable parser. Only
+// ordinary cursor moves, SGR and UTF-8 reach the terminal.
+static inline void padded_rgb(uint8_t *out, const uint8_t *c) {
+  memcpy(out, padded[c[0]], 4);
+  memcpy(out + 4, padded[c[1]], 4);
+  memcpy(out + 8, padded[c[2]], 4);
+}
+
+// The row can start or end in the middle of a mask byte.
+static inline unsigned row_mask(const uint8_t *masks, int base, int start, int end) {
+  unsigned mask = masks[base >> 3];
+  if (base < start) mask &= 255u << (start - base);
+  if (base + 8 > end) mask &= (1u << (end - base)) - 1;
+  return mask;
+}
+
+static inline uint8_t *move_cursor(uint8_t *out, int row, int col, int skip) {
+  *out++ = 27; *out++ = '[';
+  if (skip < 0) {
+    out = put_num(out, row); *out++ = ';'; out = put_num(out, col); *out++ = 'H';
+  } else {
+    if (skip > 1) out = put_num(out, skip);
+    *out++ = 'C';
+  }
+  return out;
+}
+
+// Keep this loop independent of the compact encoder's pen and run state.
+static int encode_local(const uint8_t *px, uint8_t *shown, const uint8_t *masks, int valid,
+                        int rows, int cols, int top, int left, uint8_t *out,
+                        const uint32_t *offsets, const uint8_t *lengths, const uint8_t *bytes) {
+  uint8_t *o = out;
+  for (int r = 0; r < rows; r++) {
+    int start = (rows - r - 1) * cols, end = start + cols, next = -1;
+    for (int base = start & ~7; base < end; base += 8) {
+      unsigned mask = row_mask(masks, base, start, end);
+      for (; mask; mask &= mask - 1) {
+        int i = base + __builtin_ctz(mask);
+        const uint8_t *src = px + i * 8;
+        uint8_t *dst = shown + i * 8;
+        int p = glyph(src);
+        if (!p && valid && !glyph(dst) && rgb(src + 4) == rgb(dst + 4)) continue;
+        if (next != i) o = move_cursor(o, top + r, left + i - start, next < 0 ? -1 : i - next);
+        if (p) {
+          memcpy(o, "\033[38;2;", 7); padded_rgb(o + 7, src);
+          memcpy(o + 19, "48;2;", 5); padded_rgb(o + 24, src + 4);
+          o[35] = 'm';
+          memcpy(o + 36, bytes + offsets[p], 4);
+          o += 36 + lengths[p];
+        } else {
+          memcpy(o, "\033[48;2;", 7); padded_rgb(o + 7, src + 4);
+          o[18] = 'm'; o[19] = ' ';
+          o += 20;
+        }
+        memcpy(dst, src, 8);
+        next = i + 1;
+      }
+    }
+  }
+  return (int)(o - out);
+}
+
 typedef struct {
   uint8_t *out;
   const uint32_t *offsets;
@@ -106,14 +174,8 @@ typedef struct {
 
 static inline void emit(Pen *pen, int r, int c, int ch, int fg, int bg) {
   uint8_t *out = pen->out;
-  if (pen->row != r) {
-    *out++ = 27; *out++ = '['; out = put_num(out, pen->top + r);
-    *out++ = ';'; out = put_num(out, pen->left + c); *out++ = 'H';
-  } else if (pen->col != c) {
-    *out++ = 27; *out++ = '[';
-    if (c - pen->col > 1) out = put_num(out, c - pen->col);
-    *out++ = 'C';
-  }
+  if (pen->row != r || pen->col != c)
+    out = move_cursor(out, pen->top + r, pen->left + c, pen->row != r ? -1 : c - pen->col);
   int f = fg >= 0 && fg != pen->fg, b = bg >= 0 && bg != pen->bg;
   if (f || b) {
     *out++ = 27; *out++ = '[';
@@ -198,7 +260,7 @@ static inline void plan(Update *u, int p, const uint8_t *src, Run *fg, Run *bg,
 
 int encode_octants(const uint8_t *px, uint8_t *shown, uint8_t *masks, int valid, int rows, int cols,
                     int top, int left, int tol, uint8_t *out, const uint32_t *offsets, const uint8_t *lengths,
-                    const uint8_t *bytes, int glyphs, Update *updates, int *colors) {
+                    const uint8_t *bytes, int glyphs, Update *updates, int *colors, int local) {
   int count = rows * cols;
   int error;
 #ifdef HAVE_AVX2_TARGET
@@ -208,6 +270,8 @@ int encode_octants(const uint8_t *px, uint8_t *shown, uint8_t *masks, int valid,
 #endif
     error = diff_scalar(px, shown, masks, count, tol, valid, glyphs);
   if (error) return -1;
+  if (local && !tol)
+    return encode_local(px, shown, masks, valid, rows, cols, top, left, out, offsets, lengths, bytes);
 
   Pen pen = {out, offsets, lengths, bytes, top, left, -1, -1, -1, -1};
   int n = 0, runs = 0;
@@ -216,10 +280,7 @@ int encode_octants(const uint8_t *px, uint8_t *shown, uint8_t *masks, int valid,
   for (int r = 0; r < rows; r++) {
     int start = (rows - r - 1) * cols, end = start + cols;
     for (int base = start & ~7; base < end; base += 8) {
-      unsigned mask = masks[base >> 3];
-      if (!mask) continue;
-      if (base < start) mask &= 255u << (start - base);
-      if (base + 8 > end) mask &= (1u << (end - base)) - 1;
+      unsigned mask = row_mask(masks, base, start, end);
       for (; mask; mask &= mask - 1) {
         int i = base + __builtin_ctz(mask);
         const uint8_t *src = px + i * 8;

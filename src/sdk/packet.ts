@@ -22,12 +22,23 @@ export class FramePacket {
   private current = new Uint8Array(0);
   private previous = -1;
   private size = 0;
+  private fullFrames = 0;
 
-  reset() { this.previous = -1; }
+  reset() { this.previous = -1; this.fullFrames = 0; }
 
   /** Return a view for gl.getBufferSubData, with room for a header before it. */
-  pixels(bytes: number, allowDeltas: boolean): Uint8Array<ArrayBuffer> {
+  pixels(bytes: number, allowDeltas: boolean, acquire?: (size: number) => Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
     const size = bytes + HEADER;
+    // When the mask was larger than a full frame, briefly read straight
+    // into worker-owned storage. Reprobe with a fresh full base, so changing
+    // back to sparse motion can never reference a detached readback.
+    if (acquire && (!allowDeltas || bytes < 65536 || this.fullFrames > 0 || this.codec === null)) {
+      if (this.fullFrames) this.fullFrames--;
+      this.previous = -1;
+      this.size = 0;
+      this.current = acquire(size);
+      return this.current.subarray(HEADER);
+    }
     if (allowDeltas && bytes >= 65536) {
       if (this.codec === undefined) this.codec = loadPacker();
       if (this.codec) {
@@ -39,7 +50,7 @@ export class FramePacket {
             // A device short of memory can still send a single full buffer.
             this.codec = null;
             this.current = new Uint8Array(0);
-            return this.pixels(bytes, false);
+            return this.pixels(bytes, false, acquire);
           }
         }
         if (size !== this.size) this.reset();
@@ -62,7 +73,11 @@ export class FramePacket {
     if (previous < 0) return this.current;
     const output = 2 * this.size;
     const n = this.codec!.pack(this.previous + HEADER, previous + HEADER, output + HEADER, this.size - HEADER);
-    if (n + HEADER >= this.size) return this.current;
+    if (n + HEADER >= this.size) {
+      this.fullFrames = 8;
+      return this.current;
+    }
+    this.fullFrames = 0;
     return new Uint8Array(this.current.buffer, output, n + HEADER);
   }
 }

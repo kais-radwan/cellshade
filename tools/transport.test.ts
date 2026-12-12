@@ -2,6 +2,88 @@ import { expect, test } from "bun:test";
 import { FrameDecoder } from "../src/frameDecoder";
 import { FORMAT_OCTANT_CELLS, FRAME_HEADER_BYTES as H, readFrameHeader, writeFrameHeader } from "../src/protocol";
 import { FramePacket } from "../src/sdk/packet";
+import { openSocket } from "../src/sdk/socket";
+
+test("an unavailable worker falls back to the direct loopback socket", async () => {
+  const original = { Worker, WebSocket };
+  const location = Object.getOwnPropertyDescriptor(globalThis, "location");
+  let url = "";
+  class BlockedWorker {
+    constructor() { throw new Error("workers disabled"); }
+  }
+  class DirectSocket {
+    onopen?: () => void;
+    constructor(address: string) { url = address; queueMicrotask(() => this.onopen?.()); }
+  }
+  try {
+    Object.assign(globalThis, { Worker: BlockedWorker, WebSocket: DirectSocket });
+    Object.defineProperty(globalThis, "location", { configurable: true, value: { host: "127.0.0.1:7777" } });
+    const connection = await openSocket("test", true);
+    expect(connection.worker).toBe(false);
+    expect(url).toBe("ws://127.0.0.1:7777/ws?token=test");
+  } finally {
+    Object.assign(globalThis, original);
+    if (location) Object.defineProperty(globalThis, "location", location);
+    else Reflect.deleteProperty(globalThis, "location");
+  }
+});
+
+test("worker transfer recycles full-frame storage without detaching the readback or leaking a delta tail", async () => {
+  let worker!: MockWorker;
+  const sent: (string | Uint8Array)[] = [];
+  let stopped = 0;
+  class MockWorker {
+    onmessage!: (event: MessageEvent) => void;
+    constructor() { worker = this; }
+    deliver(data: unknown) { this.onmessage(new MessageEvent("message", { data })); }
+    postMessage(data: string | Uint8Array, transfer: ArrayBuffer[] = []) {
+      sent.push(structuredClone(data, { transfer }));
+    }
+    terminate() { stopped++; }
+  }
+  const original = globalThis.Worker;
+  try {
+    Object.assign(globalThis, { Worker: MockWorker });
+    const opening = openSocket("test", true);
+    worker.deliver(WebSocket.OPEN);
+    const { ws, worker: active } = await opening;
+    expect(active).toBe(true);
+    const controls: string[] = [];
+    ws.onmessage = e => controls.push(e.data);
+    const p = new FramePacket();
+    p.pixels(65536, true).fill(57);
+    const full = p.finish();
+    ws.send(full);
+    expect(full.length).toBe(65536 + H);
+    const first = sent[0] as Uint8Array;
+    expect(first.byteLength).toBe(full.length);
+    expect(first.buffer.byteLength).toBe(full.length);
+    expect(first[H]).toBe(57);
+    worker.deliver(first.buffer);
+    p.pixels(65536, true).fill(57);
+    const delta = p.finish();
+    ws.send(delta);
+    const next = sent[1] as Uint8Array;
+    expect(next.byteLength).toBe(H + 512);
+    expect(next.buffer.byteLength).toBe(full.length);
+    expect(next).toEqual(delta);
+    ws.send("hello");
+    expect(sent[2]).toBe("hello");
+    if (!("acquire" in ws)) throw new Error("expected worker buffer pool");
+    worker.deliver(next.buffer);
+    const readback = ws.acquire(full.byteLength);
+    readback.fill(43);
+    ws.send(readback);
+    expect(readback.byteLength).toBe(0);
+    expect((sent[3] as Uint8Array)[H]).toBe(43);
+    worker.deliver('{"t":"credit"}');
+    expect(controls).toEqual(['{"t":"credit"}']);
+    worker.deliver(WebSocket.CLOSED);
+    expect(ws.readyState).toBe(WebSocket.CLOSED);
+    ws.close();
+    expect(stopped).toBe(1);
+  } finally { Object.assign(globalThis, { Worker: original }); }
+});
 
 function message(packet: FramePacket, bytes: Uint8Array, id: number, gen = 1, enabled = true) {
   packet.pixels(bytes.length, enabled).set(bytes);
@@ -39,6 +121,40 @@ test("lossless cell packets handle every mask bit, the literal tail and full rep
   px.fill(96);
   check(false); // even the compressed alternative has to fit the message limit
   check(true);
+});
+
+test("dense worker readbacks transfer ownership, then sparse deltas resume on a fresh base", () => {
+  const p = new FramePacket(), d = new FrameDecoder();
+  const bytes = new Uint8Array(65536);
+  let leased: Uint8Array<ArrayBuffer> | undefined;
+  const acquire = (size: number) => leased = new Uint8Array(size);
+  let gen = 1, id = 0;
+  function check(direct: boolean, delta: boolean, enabled = true) {
+    leased = undefined;
+    p.pixels(bytes.length, enabled, acquire).set(bytes);
+    const msg = p.finish();
+    expect(msg === leased).toBe(direct);
+    expect(msg.byteLength < bytes.length + H).toBe(delta);
+    writeFrameHeader(new DataView(msg.buffer, msg.byteOffset, H), {
+      format: FORMAT_OCTANT_CELLS, generation: gen, frameId: ++id, delta, width: bytes.length / 4, height: 1,
+      stride: bytes.length, inputSeq: 0, captureTime: 0, renderMs: 0, readbackMs: 0,
+    });
+    const wire = direct ? structuredClone(msg, { transfer: [msg.buffer] }) : msg.slice();
+    if (direct) expect(msg.byteLength).toBe(0);
+    const decoded = d.decode(wire, readFrameHeader(wire));
+    expect(Buffer.compare(decoded.subarray(H), bytes)).toBe(0);
+  }
+  check(false, false);
+  bytes.fill(199); check(false, false);
+  for (let i = 0; i < 8; i++) { bytes.fill(i); check(true, false); }
+  check(false, false);
+  bytes[70] ^= 36; check(false, true);
+  bytes.fill(221); check(false, false);
+  gen++; p.reset(); d.reset();
+  check(false, false);
+  check(true, false, false);
+  check(false, false);
+  check(false, true);
 });
 
 test("decode all packets even when only the newest frame is presented", () => {

@@ -55,8 +55,14 @@ another build of this game. The adapter serves a copy in memory and uses the gam
 camera and post-processing. The boat moves automatically. Allow time for terrain and shaders to load.
 
 ```bash
+bun src/cli.ts demo --scene river --angle vulkan --term fast --font-size 1  # highest detail
 bun src/cli.ts demo --scene river --angle vulkan --term fast --font-size 2
 ```
+
+On a 1920×1080 display, size 1 fits 960×266 cells above the status line. Each of the
+1920×1064 game pixels contributes one octant sample. Size 2 fits 480×133 cells and runs
+the game at 960×532. Both use the same two-color fit and preserve its visible colors at
+the default tolerance. See the [live measurements](BENCHMARKS.md#live-river-octants).
 
 To see how much detail each glyph can carry at a fixed **terminal grid**, use the first demo below.
 To compare the two **half-block encoders** at a fixed resolution, use the second. Both run the game
@@ -83,10 +89,12 @@ the two-colour glyph fit. A complementary octant with its two colours exchanged 
 
 - With no window flags the app writes to your current terminal. Ghostty and Kitty support the full octant
   tier. For a separate Ghostty window use `--term ghostty --font-size 1 --colors truecolor`.
-- **`--term fast`** opens a dedicated local window. It accepts the same UTF-8 characters and ANSI escapes as
-  the regular writer. A C parser updates a grid of glyphs and colours, then OpenGL draws that grid in one
-  call using the project's glyph masks. No image protocol is used. The parser implements the sequences this
-  app emits and cannot run an arbitrary shell. It supports the worker glyph sets up through `octants`.
+- **`--term fast`** opens a dedicated local window. At zero tolerance the native truecolor octant encoder
+  pads each RGB component to three decimal digits for faster formatting and parsing. That costs some extra
+  bytes in memory. Ordinary terminals keep the compact ANSI stream. A C parser updates a grid of UTF-8
+  glyphs and colours, then OpenGL draws the grid in one call. At sizes 1 and 2 the shader reads the octant
+  mask directly from the glyph index. Other characters use the font atlas. The parser implements the
+  sequences this app emits and cannot run an arbitrary shell. It supports the worker glyph sets up through `octants`.
   Use `--windowed` to start smaller, F11 for fullscreen and +/− to zoom. Cell width is twice the font-size
   setting, rounded to whole pixels. The status line stays at least 16 pixels tall.
 - Tested on Linux with Intel Iris Xe graphics. The fast window needs a graphical session, a C compiler,
@@ -107,6 +115,13 @@ before deciding which to present. A resize or backend change starts with a full 
 incompressible data and browsers without WebAssembly SIMD use the full message format. The terminal
 still gets only UTF-8 and ANSI. The included WebAssembly module is built from `src/sdk/pack.c`.
 Set `TT_DELTA=0` to compare full messages, and check `transport.bytesPerFrame` in the benchmark report.
+
+During live River runs in the fast window a browser worker sends completed frames while two
+GPU readback buffers alternate. For truecolor octants the host allows one extra frame for the transfer. If a delta
+would be as large as a full frame, the next eight readbacks go straight into reusable transfer
+buffers. Compression resumes from a fresh full frame. The worker never talks to the terminal.
+Check `transport.frameWorker` in the report or use `--param frameWorker=0` to compare the direct
+connection. Fixed-step recordings keep one frame in flight.
 
 ### Comparing renderers and terminals
 
@@ -148,8 +163,8 @@ common `--grid` if the windows cannot both fit 940×260. Compare the SHA-256 val
 bun tools/termbench.ts --term ghostty --font-size 1 --motion --grid 940x260 --out .logs/ghostty-motion.json
 bun tools/termbench.ts --term fast    --font-size 1 --motion --grid 940x260 --out .logs/fast-motion.json
 bun test
-bun tools/encoder_check.ts --compare .eval/dumps/auto-1219x315 --tol 0
-bun tools/encoder_check.ts --compare .eval/dumps/yaw-1219x315 --tol 0
+bun tools/encoder_check.ts --compare .eval/dumps/auto-1219x315 --tol 0 --fast
+bun tools/encoder_check.ts --compare .eval/dumps/yaw-1219x315 --tol 0 --fast
 bun src/cli.ts bench --angle vulkan --term fast --seconds 10   # end-to-end emitted FPS and latency
 ```
 

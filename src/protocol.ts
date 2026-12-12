@@ -112,7 +112,7 @@ export type HostToPage =
   | { t: "input"; seq: number; event: TerminalInputEvent };
 
 export type PageToHost =
-  | { t: "hello"; gl: string; webgl2: boolean; userAgent: string }
+  | { t: "hello"; gl: string; webgl2: boolean; userAgent: string; frameWorker?: boolean }
   | { t: "ready"; generation: number }
   | { t: "error"; message: string }
   | { t: "log"; level: string; message: string };

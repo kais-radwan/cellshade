@@ -61,6 +61,13 @@ export class PageHost {
       port: 0,
       fetch: (req, server) => {
         const u = new URL(req.url);
+        if (river && u.pathname === "/frame-worker.js") {
+          if (u.searchParams.get("token") !== this.token) return new Response("forbidden", { status: 403 });
+          return new Response(Bun.file(path.join(ROOT, "src/sdk/frame-worker.js")), { headers: {
+            "content-type": "text/javascript", "cache-control": "no-store",
+            "content-security-policy": "default-src 'none'; connect-src ws://127.0.0.1:" + server.port,
+          } });
+        }
         if (river && u.pathname === "/") {
           if (u.searchParams.get("token") !== this.token) return new Response("forbidden", { status: 403 });
           return new Response(river.html, { headers: {
@@ -69,7 +76,8 @@ export class PageHost {
           } });
         }
         if (river && u.pathname === "/error" && req.method === "POST" && u.searchParams.get("token") === this.token) {
-          void req.text().then(text => this.ev.onError("river: " + text.slice(0, 500)));
+          void req.text().then(text => this.ev.onError("river: " + text.slice(0, 500)),
+            () => this.ev.onError("river: incomplete error report"));
           return new Response(null, { status: 204 });
         }
         if (u.pathname === "/") return new Response(page, { headers: { "content-type": "text/html" } });

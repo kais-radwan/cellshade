@@ -9,6 +9,21 @@ import { verifyCells, verifyHalves } from "./verify_cells";
 const text = (s: string) => new TextEncoder().encode(s);
 const grid = { cols: 37, rows: 9, top: 2, left: 3 }; // all glyphs + partial SIMD batch
 
+test("the fast shader's octant bits match the reference atlas at sizes 1 and 2", async () => {
+  const data = await Bun.file(import.meta.dir + "/glyphs/masks-8x16.npy").arrayBuffer();
+  const masks = new Float32Array(data, 10 + new DataView(data).getUint16(8, true));
+  for (const scale of [1, 2]) {
+    for (let code = 0; code < 256; code++) {
+      for (let y = 0; y < 4 * scale; y++) for (let x = 0; x < 2 * scale; x++) {
+        const u = Math.floor((x + 0.5) * 4 / scale), v = Math.floor((y + 0.5) * 4 / scale);
+        const bit = Math.floor(y / scale) * 2 + Math.floor(x / scale);
+        if (((code >> bit) & 1) !== masks[code * 128 + v * 8 + u])
+          throw new Error(`mask mismatch at ${x},${y} for glyph ${code}, size ${scale}`);
+      }
+    }
+  }
+});
+
 function example() {
   const px = new Uint8Array(grid.cols * grid.rows * 8 + 1).subarray(1); // unaligned
   for (let i = 0; i < px.length / 8; i++) {
@@ -54,10 +69,42 @@ test("native and reference encoders agree on every glyph, sparse updates and tol
   }
 });
 
-test("both encoders reject invalid inputs without changing their screen record", async () => {
-  for (const useNative of [true, false]) {
+test("local SGR keeps every visible octant color through sparse changes, resets and tolerance switches", async () => {
+  const b = new OctantBackend();
+  b.setDisplay({ ...headlessCaps(), terminal: "fast" });
+  const s = new AnsiScreen(grid.cols + grid.left, grid.rows + grid.top);
+  const px = example();
+  await b.reset(grid);
+  async function draw(tol = 0) {
+    b.setTolerance(tol);
+    const { ansi } = await b.render(px, grid.cols * 2, grid.rows);
+    s.write(ansi);
+    s.write(text("\x1b[0m"));
+    verifyCells(px, s, grid, tol);
+    return new TextDecoder("utf-8", { fatal: true }).decode(ansi);
+  }
+  const first = await draw();
+  if (nativeEncoder()) {
+    expect(first).toContain("\x1b[38;2;001;023;254;48;2;254;003;017m" + GLYPH_CHARS[1]);
+    expect(first).toContain("\x1b[48;2;255;000;000m ");
+  }
+  px[0] ^= 7; // hidden foreground of a space
+  expect(await draw()).toBe("");
+  for (const i of [0, 1, 3, 9, grid.cols - 1, grid.cols, grid.cols * grid.rows - 1]) px[8*i+4] ^= 99;
+  expect((await draw()).length).toBeGreaterThan(0);
+  expect(await draw()).toBe("");
+  px[9] += 1;
+  expect(await draw(1)).toBe("");
+  expect((await draw()).length).toBeGreaterThan(0);
+  await b.reset(grid);
+  expect((await draw()).length).toBeGreaterThan(0);
+});
+
+test("native, local and reference encoders reject invalid inputs without changing their screen record", async () => {
+  for (const mode of ["native", "fast", "js"]) {
     const encoder = new OctantBackend();
-    encoder.useNative = useNative;
+    encoder.useNative = mode !== "js";
+    if (mode === "fast") encoder.setDisplay({ ...headlessCaps(), terminal: "fast" });
     await encoder.reset(grid);
     const px = example();
     const render = (data: Uint8Array) => encoder.render(data, grid.cols * 2, grid.rows);
@@ -71,6 +118,24 @@ test("both encoders reject invalid inputs without changing their screen record",
       bad[k] = 255;
       await expect(render(bad)).rejects.toThrow("glyph index");
       expect((await render(px)).ansi.length).toBe(0);
+    }
+  }
+});
+
+test("padded SGR parses every intensity in both pens, including short final sequences", () => {
+  const s = new AnsiScreen(256, 2);
+  const n = (v: number) => String(v).padStart(3, "0");
+  const stream = Array.from({ length: 256 }, (_, i) => {
+    const rgb = [n(i), n(255 - i), n(i ^ 127)];
+    return [`\x1b[48;2;${rgb.join(";")}m `, `\x1b[38;2;${rgb.join(";")};48;2;${rgb.reverse().join(";")}m▀`];
+  });
+  for (let y = 0; y < 2; y++) {
+    s.write(text(`\x1b[${y+1};1H` + stream.map(row => row[y]).join("")));
+    for (let i = 0; i < 256; i++) {
+      const rgb = (i << 16) | ((255 - i) << 8) | (i ^ 127);
+      const at = 2 * (256*y + i);
+      expect(s.cells[at + 1 - y] & 0xffffff).toBe(rgb);
+      if (y) expect(s.cells[at + 1]).toBe(((i ^ 127) << 16) | ((255 - i) << 8) | i);
     }
   }
 });
@@ -103,6 +168,8 @@ test("the fast terminal accepts only supported UTF-8 and complete ANSI sequences
   for (const bytes of [
     text("\x1b_Ga=T"), text("\x1bPq"), text("\x1b]1337;File="), text("\x1b[38;2;1;2"),
     text("\x1b[38;2;256;3;2m"), text("\x1b[65536C"), text("\x1b[3b"), text("🐱"),
+    text("\x1b[48;2;256;009;111m     "), text("\x1b[48;2;000;00/;000m     "),
+    text("\x1b[38;2;000;199;301;48;2;000;001;000m▀   "), text("\x1b[38;2;000;099;001;48;2;000;998;000m▀   "),
     Uint8Array.of(0xf0, 0x9c), Uint8Array.of(0xc0, 0xa0), Uint8Array.of(0xf0, 0x80, 0x80, 0xa0),
   ]) expect(() => s.write(bytes)).toThrow();
 });

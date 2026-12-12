@@ -125,6 +125,7 @@ export class Session {
   private appliedTol = -1;
   private inputLatency: number[] = [];
   private received = 0;
+  private frameWorker = false;
   private dropped = 0;
   private stale = 0;
   private resizeRecoveries: number[] = [];
@@ -178,8 +179,10 @@ export class Session {
       }
     };
     const launch = now();
+    const params = this.o.htmlFile && this.o.fastWindow && !this.o.fixedDt && !this.o.sink
+      ? { frameWorker: "1", ...this.o.pageParams } : this.o.pageParams;
     this.host = new PageHost(`examples/${this.o.scene}/main.ts`, {
-      onHello: (m) => { this.gl = sanitize(m.gl); this.applyConfig(); },
+      onHello: (m) => { this.gl = sanitize(m.gl); this.frameWorker = !!m.frameWorker; this.applyConfig(); },
       onFrame: (b) => {
         if (this.o.htmlFile && !this.received && !this.quitting) {
           // Terrain generation and shader compilation can take longer than
@@ -191,7 +194,7 @@ export class Session {
       },
       onClose: () => { if (!this.quitting) this.fatal("page disconnected"); },
       onError: (m) => this.o.maxFrames || this.o.htmlFile ? this.fatal(sanitize(m)) : this.errors.push(sanitize(m)),
-    }, `${this.o.logDir}/chromium.log`, this.o.pageParams, this.o.htmlFile);
+    }, `${this.o.logDir}/chromium.log`, params, this.o.htmlFile);
 
     try {
       if (this.o.maxFrames || this.o.htmlFile) {
@@ -348,6 +351,9 @@ export class Session {
   private get pipelineDepth() {
     if (this.o.fixedDt) return 1; // never overwrite a lockstep frame
     if (process.env.TT_DEPTH) return +process.env.TT_DEPTH; // A/B testing
+    // The worker can send a completed frame while both GPU slots stay
+    // occupied. Keep ordinary tty backpressure and lockstep capture unchanged.
+    if (this.frameWorker && this.o.fastWindow && this.pageMode === "octant" && this.display.color === "truecolor") return 3;
     if (this.writeEma > 1000 / this.pacer.fps) return 1;
     if (this.pageMode === "octant" && this.display.color === "truecolor") return 2;
     return this.lastConvertMs < 0.5 * (1000 / this.pacer.fps) ? 2 : 1;
@@ -632,7 +638,7 @@ export class Session {
       display: { color: this.display.color, glyphs: this.display.glyphs, terminal: this.display.terminal, sync: this.display.sync, palette: this.display.paletteSource, reasons: this.display.reasons },
       pacing: { enabled: this.pacer.enabled, level: this.pacer.level, duty: round(this.pacer.duty), bytesPerSec: Math.round(this.pacer.rate), changes: this.paceLog },
       frames: { received: this.received, emitted: this.samples.length, droppedNewestWins: this.dropped, staleGeneration: this.stale },
-      transport: { deltaFrames: this.deltaFrames, bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)) },
+      transport: { frameWorker: this.frameWorker, deltaFrames: this.deltaFrames, bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)) },
       ...timing,
       inputToWriteProxyMs: this.inputLatency.length ? { n: this.inputLatency.length, ...dist(this.inputLatency) } : null,
       resizeRecoveryMs: this.resizeRecoveries.map(round),

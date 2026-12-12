@@ -84,7 +84,8 @@ async function attach(app: River, frame: FrameRequestCallback) {
     window.requestAnimationFrame = cb => cb === frame ? 0 : raf.call(window, cb);
     try {
       if (fixedDt) timer.getDelta = () => fixedDt;
-      frame(start);
+      if (bridge.profileRender) bridge.profileRender(() => frame(start));
+      else frame(start);
       bridge.capture(performance.now() - start);
     } catch (e) { fail(e); }
     finally {

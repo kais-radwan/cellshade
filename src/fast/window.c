@@ -38,12 +38,22 @@ static const char *fragment =
   "  bool hud = p.y >= body;\n"
   "  int width = hud ? max(8, grid.z) : grid.z;\n"
   "  if (hud) p.y -= body;\n"
-  "  ivec2 cell = ivec2(width, 2 * width), pos = p / cell;\n"
+  "  ivec2 cell = ivec2(width, 2 * width);\n"
+  "  ivec2 pos = width == 2 ? p >> ivec2(1,2) : width == 4 ? p >> ivec2(2,3) : p / cell;\n"
   "  ivec2 local = p - pos * cell;\n"
   "  if (hud) pos.y += grid.y - 1;\n"
   "  if (any(greaterThanEqual(pos, grid.xy))) { color = vec4(0,0,0,1); return; }\n"
   "  uvec2 words = texelFetch(screen, pos, 0).rg;\n"
   "  int code = int((words.r >> 24) | ((words.g >> 24) << 8));\n"
+  // At 2x4 and 4x8 each octant covers exactly one or four screen pixels.
+  // The first 256 glyphs are indexed by that mask. Keep the atlas for
+  // all other sizes, text and non-octant block characters.
+  "  if (code < 256 && (width == 2 || width == 4)) {\n"
+  "    ivec2 dotPos = width == 2 ? local : local >> 1;\n"
+  "    int bit = dotPos.y * 2 + dotPos.x;\n"
+  "    color = vec4(rgb((code & (1 << bit)) != 0 ? words.r : words.g) / 255.0, 1);\n"
+  "    return;\n"
+  "  }\n"
   "  ivec2 uv = (local * 2 + 1) * ivec2(4,8) / cell;\n"
   "  float a = texelFetch(glyphs, ivec2(uv.y * 8 + uv.x, code), 0).r;\n"
   "  vec3 bg = rgb(words.g), fg = rgb(words.r);\n"

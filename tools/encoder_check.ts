@@ -4,25 +4,27 @@
 // checks that every octant sub-cell on screen is within the tolerance of the frame's colour (extra glyphs: same glyph,
 // fg and bg within tolerance). Frames mix random cells, small drifts, flips of fg/bg and spatially smooth regions, so
 // pen reuse, orientation flipping, skipping and cursor moves are all exercised.
-//   bun tools/encoder_check.ts [--frames 200] [--tol 2]
+//   bun tools/encoder_check.ts [--frames 200] [--tol 2] [--fast]
 import { parseArgs } from "node:util";
 import fs from "node:fs";
 import { GLYPH_CHARS, OctantBackend } from "../src/backends/octant";
 import { HalfBlockBackend } from "../src/backends/halfblock";
 import { FORMAT_RGBA8_BOTTOM_UP } from "../src/protocol";
 import { nativeEncoder, nativeStatus } from "../src/backends/native";
+import { headlessCaps } from "../src/caps";
 import { AnsiScreen } from "../src/fast/screen";
 import { verifyCells, verifyHalves } from "./verify_cells";
 
 
 const { values: a } = parseArgs({ options: { frames: { type: "string", default: "200" }, tol: { type: "string" }, "vary-tol": { type: "boolean", default: false },
-  compare: { type: "string" } } });
+  compare: { type: "string" }, fast: { type: "boolean" } } });
 const FRAMES = +a.frames!, BASE_TOL = Number(a.tol ?? 0);
 if (!Number.isInteger(BASE_TOL) || BASE_TOL < 0 || BASE_TOL > 255) throw new Error("invalid --tol");
 let TOL = BASE_TOL; // --vary-tol: a new tolerance every frame (as rate control does), checked against that frame's
 
 // --compare DIR: frames dumped with TT_DUMP=DIR (bench/demo) go through the native and the JS encoder side by side,
-// at a varying tolerance or a fixed --tol. Check both the bytes and the fast terminal's decoded screen.
+// at a varying tolerance or a fixed --tol. The local terminal uses longer SGR parameters, so check its
+// decoded screen separately and keep the byte comparison for the compact encoder.
 if (a.compare) {
   if (!nativeEncoder()) { console.log(`native encoder ${nativeStatus}`); process.exit(1); }
   const dir = a.compare, grid = JSON.parse(fs.readFileSync(`${dir}/grid.json`, "utf8"));
@@ -32,10 +34,14 @@ if (a.compare) {
   const ss = grid.format === FORMAT_RGBA8_BOTTOM_UP ? grid.width / grid.cols : 0;
   const backend = () => ss ? new HalfBlockBackend(ss) : new OctantBackend(1, 2);
   const nat = backend(), js = backend();
+  const local = a.fast && !ss ? new OctantBackend() : null;
+  const localScreen = local && new AnsiScreen(terminal.cols, terminal.rows);
+  local?.setDisplay({ ...headlessCaps(), terminal: "fast" });
+  await local?.reset(grid);
   const hash = new Bun.CryptoHasher("sha256");
   js.useNative = false;
   await nat.reset(grid); await js.reset(grid);
-  let tn = 0, tj = 0, bytes = 0;
+  let tn = 0, tj = 0, bytes = 0, localMs = 0, localBytes = 0;
   for (let f = 0; f < files.length; f++) {
     const px = fs.readFileSync(`${dir}/${files[f]}`);
     const tol = a.tol === undefined ? [2, 2, 6, 16, 4, 0][Math.floor(f / 7) % 6] : BASE_TOL;
@@ -52,12 +58,22 @@ if (a.compare) {
     try {
       if (ss) verifyHalves(px, terminal, grid, ss, tol);
       else verifyCells(px, terminal, grid, tol);
+      if (local && localScreen) {
+        local.setTolerance(tol);
+        const start = performance.now();
+        const { ansi } = await local.render(px, grid.width, grid.height);
+        localMs += performance.now() - start;
+        localBytes += ansi.length;
+        localScreen.write(ansi);
+        verifyCells(px, localScreen, grid, tol);
+      }
     }
     catch (e) { throw new Error(`frame ${f}: ${e}`); }
   }
   console.log(`ok: ${files.length} frames ${grid.cols}x${grid.rows} identical, decoded cells verified (tol ${a.tol ?? "varying"}), ${(bytes / files.length / 1024).toFixed(0)} KB/frame; ` +
     `native ${(tn / files.length).toFixed(2)} ms/frame, JS ${(tj / files.length).toFixed(2)} ms/frame`);
   console.log("ANSI bodies SHA-256", hash.digest("hex"));
+  if (local) console.log(`Fast ANSI verified for ${files.length} frames, ${(localBytes / files.length / 1024).toFixed(0)} KB/frame, ${(localMs / files.length).toFixed(2)} ms/frame to encode`);
   process.exit(0);
 }
 const cols = 61, rows = 23, top = 2, left = 3; // odd sizes and an offset grid
@@ -124,6 +140,7 @@ function subcellColours(ch: string, fg: number[] | null, bg: number[] | null): (
 const within = (x: number[] | null, y: number[]) => !!x && x.every((v, k) => Math.abs(v - y[k]) <= TOL);
 
 const enc = new OctantBackend(1, TOL);
+if (a.fast) enc.setDisplay({ ...headlessCaps(), terminal: "fast" });
 await enc.reset({ cols, rows, top, left });
 let bytes = 0, fails = 0;
 for (let f = 0; f < FRAMES; f++) {

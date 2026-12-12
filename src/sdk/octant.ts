@@ -409,7 +409,7 @@ function pass(frag: string, uniforms: Record<string, THREE.IUniform>) {
 
 /** Opt-in GPU pass timing (page URL ?gpuprof=1, i.e. `--param gpuprof=1`): EXT_disjoint_timer_query_webgl2 around
  *  each pass, averages logged with console.warn (forwarded to .logs/page.log) every 60 frames. */
-class PassProfiler {
+export class PassProfiler {
   private ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
   private pending: { q: WebGLQuery; name: string }[][] = [];
   private cur: { q: WebGLQuery; name: string }[] = [];

@@ -222,8 +222,10 @@ export class OctantBackend implements Backend {
   private out = new Uint8Array(0);
   /** Any display other than truecolor + the full glyph tier goes through the generic tier encoder (cells.ts). */
   private tiered: CellEncoder | null = null;
+  private fastAnsi = false;
 
   setDisplay(d: DisplayCaps) {
+    this.fastAnsi = d.terminal === "fast";
     this.tiered = d.color === "truecolor" && d.glyphs === "octant" ? null : new CellEncoder(d, this.tolerance);
     if (this.grid) { this.tiered?.reset(this.grid); this.valid = false; }
   }
@@ -265,7 +267,7 @@ export class OctantBackend implements Backend {
       }
       const size = nat.encode_octants(px, this.shown, this.changed, this.valid ? 1 : 0, g.rows, g.cols, g.top + 1,
         g.left + 1, tol, this.out, GLYPH_OFF, GLYPH_LEN, GLYPH_BYTES, GLYPH_COUNT,
-        tol ? this.updates : null, tol ? this.colors : null);
+        tol ? this.updates : null, tol ? this.colors : null, this.fastAnsi ? 1 : 0);
       if (size < 0) throw new Error("glyph index out of range");
       this.valid = true;
       return { ansi: this.out.subarray(0, size), renderMs: performance.now() - t0, encodeMs: 0 };

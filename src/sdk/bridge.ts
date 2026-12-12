@@ -6,8 +6,9 @@ import type { WebGLRenderer, WebGLRenderTarget } from "three";
 import {
   FORMAT_OCTANT_CELLS, FORMAT_RGBA8_BOTTOM_UP, FRAME_HEADER_BYTES, writeFrameHeader, type HostToPage, type TerminalInputEvent,
 } from "../protocol";
-import { OctantFitter } from "./octant";
+import { OctantFitter, PassProfiler } from "./octant";
 import { FramePacket } from "./packet";
+import { openSocket } from "./socket";
 
 export type { TerminalInputEvent };
 
@@ -36,6 +37,8 @@ export interface TerminalStats { captured: number; skippedNoCredit: number; skip
 
 export interface TerminalBridge {
   readonly active: boolean;
+  /** With ?gpuprof=1, wrap the application's draw separately from the fitter. */
+  profileRender?: (draw: () => void) => void;
   /** Non-blocking; may drop the frame. Pass the time spent on update+render for diagnostics. */
   capture(renderMs?: number): void;
   /** True when capture() would actually capture now (credit available, nothing in flight, size applied). */
@@ -50,14 +53,16 @@ const epoch = () => performance.timeOrigin + performance.now();
 
 /** Returns an inactive bridge when the page is not being driven by three-terminal (normal browser use). */
 export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<TerminalBridge> {
-  const token = new URLSearchParams(location.search).get("token");
+  const params = new URLSearchParams(location.search);
+  const token = params.get("token");
   if (!token) {
     return { active: false, capture() {}, canCapture: () => false, inputApplied() {}, getStats: () => ({ captured: 0, skippedNoCredit: 0, skippedBusy: 0, sent: 0 }), dispose() {} };
   }
   const gl = o.renderer.getContext() as WebGL2RenderingContext;
-  const ws = new WebSocket(`ws://${location.host}/ws?token=${token}`);
-  ws.binaryType = "arraybuffer";
-  await new Promise<void>((res, rej) => { ws.onopen = () => res(); ws.onerror = () => rej(new Error("ws failed")); });
+  const { ws, worker } = await openSocket(token, !!o.onCaptureReady && params.get("frameWorker") === "1");
+  const acquire = "acquire" in ws ? ws.acquire : undefined;
+  const profile = params.get("gpuprof") === "1" ? new PassProfiler(gl) : null;
+  let profiled = 0, readMs = 0, waitMs = 0, overlapped = 0;
 
   // Headless Chromium hides the page console: forward warnings and errors to the host's .logs/page.log.
   for (const level of ["warn", "error"] as const) {
@@ -71,7 +76,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
 
   const dbg = gl.getExtension("WEBGL_debug_renderer_info");
   ws.send(JSON.stringify({
-    t: "hello", webgl2: gl instanceof WebGL2RenderingContext, userAgent: navigator.userAgent,
+    t: "hello", webgl2: gl instanceof WebGL2RenderingContext, userAgent: navigator.userAgent, frameWorker: worker,
     gl: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
   }));
 
@@ -80,14 +85,18 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   // Up to MAX_INFLIGHT readbacks at once (frame N+1 renders and reads back while frame N is still on its way), each
   // into its own pixel-pack buffer.
   const MAX_INFLIGHT = 2;
-  let pbos: { buf: WebGLBuffer; bytes: number; busy: boolean }[] = [];
   const packet = new FramePacket();
   let cellDeltas = false;
-  type Inflight = { sync: WebGLSync; pbo: (typeof pbos)[0]; w: number; h: number; gen: number; t0: number; renderMs: number; seq: number; format: number };
-  const inflight: Inflight[] = []; // oldest first
+  // Fences complete in order. A slot stays live until we consume its
+  // readback, even across a resize or backend switch.
+  const slots = Array.from({ length: MAX_INFLIGHT }, () => ({
+    buf: gl.createBuffer()!, bytes: 0, sync: null as WebGLSync | null,
+    w: 0, h: 0, gen: 0, t0: 0, issued: 0, renderMs: 0, seq: 0, format: 0,
+  }));
+  let head = 0, inflight = 0;
   let fitter: OctantFitter | null = null;
   const stats: TerminalStats = { captured: 0, skippedNoCredit: 0, skippedBusy: 0, sent: 0 };
-  const ready = () => !!cfg && credits > 0 && inflight.length < MAX_INFLIGHT;
+  const ready = () => !!cfg && credits > 0 && inflight < MAX_INFLIGHT;
   let kickLoop = () => {
     if (o.onCaptureReady && ready()) queueMicrotask(() => { if (ready()) o.onCaptureReady?.(); });
   };
@@ -95,8 +104,9 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   ws.onmessage = (ev) => {
     if (typeof ev.data !== "string") return;
     const m = JSON.parse(ev.data) as HostToPage;
-    // The host keeps at most MAX_INFLIGHT credits out (one for slow backends); never accumulate beyond that.
-    if (m.t === "credit") { credits = Math.min(MAX_INFLIGHT, credits + 1); kickLoop(); }
+    // One extra credit lets a free PBO be reused while the worker sends a
+    // completed frame. The GPU still has at most two readbacks outstanding.
+    if (m.t === "credit") { credits = Math.min(MAX_INFLIGHT + Number(worker), credits + 1); kickLoop(); }
     else if (m.t === "config") {
       generation = m.generation;
       packet.reset();
@@ -129,33 +139,45 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   const poll = () => {
     polling = false;
     // Fences signal in submission order: deliver every finished readback, oldest first.
-    while (inflight.length) {
-      const f = inflight[0];
-      const st = gl.clientWaitSync(f.sync, 0, 0);
+    while (inflight) {
+      const f = slots[head];
+      const st = gl.clientWaitSync(f.sync!, 0, 0);
       if (st === gl.TIMEOUT_EXPIRED) {
         polling = true;
         if (performance.now() - pollStart < 3) yielder.port2.postMessage(0); else setTimeout(poll, 1);
         return;
       }
-      inflight.shift();
+      head = (head + 1) % MAX_INFLIGHT;
+      inflight--;
       gl.deleteSync(f.sync);
-      f.pbo.busy = false;
+      f.sync = null;
       kickLoop();
       pollStart = performance.now();
       if (st === gl.WAIT_FAILED || f.gen !== generation || ws.readyState !== WebSocket.OPEN) continue;
       const bytes = f.w * f.h * 4;
-      const pixels = packet.pixels(bytes, cellDeltas);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.pbo.buf);
+      const pixels = packet.pixels(bytes, cellDeltas, acquire);
+      const beforeCopy = profile ? epoch() : 0;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
       gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      const readbackMs = epoch() - f.t0;
+      const copied = epoch(), readbackMs = copied - f.t0;
+      if (profile) {
+        // Fence age includes queued renders and polling, not just the GPU copy.
+        waitMs += beforeCopy - f.issued;
+        readMs += copied - beforeCopy;
+        if (inflight) overlapped++;
+        if (++profiled === 60) {
+          console.warn(`gpuprof readback: fence age ${(waitMs / 60).toFixed(2)} ms, getBufferSubData ${(readMs / 60).toFixed(2)} ms, newer capture in flight ${overlapped}/60`);
+          profiled = waitMs = readMs = overlapped = 0;
+        }
+      }
       const message = packet.finish();
       writeFrameHeader(new DataView(message.buffer, message.byteOffset, FRAME_HEADER_BYTES), {
         delta: message.byteLength !== FRAME_HEADER_BYTES + bytes,
         format: f.format, generation: f.gen, frameId: ++frameId, captureTime: f.t0, width: f.w, height: f.h, stride: f.w * 4,
         renderMs: f.renderMs, readbackMs, inputSeq: f.seq,
       });
-      ws.send(message); // copies: the buffer is free for the next frame
+      ws.send(message); // copied or transferred before the next readback
       stats.sent++;
     }
   };
@@ -189,9 +211,10 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
 
   return {
     active: true,
+    profileRender: profile ? draw => profile.time("game", draw) : undefined,
     capture(renderMs = 0) {
       if (!cfg || credits <= 0) { stats.skippedNoCredit++; return; }
-      if (inflight.length >= MAX_INFLIGHT) { stats.skippedBusy++; return; }
+      if (inflight >= MAX_INFLIGHT) { stats.skippedBusy++; return; }
       let target = o.captureTarget?.() ?? null;
       const fw = target ? target.width : gl.drawingBufferWidth, fh = target ? target.height : gl.drawingBufferHeight;
       if (fw !== cfg.width || fh !== cfg.height) return; // app has not applied the new size yet
@@ -200,33 +223,36 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
       if (octant) target = fitter!.run();
       const w = target ? target.width : fw, h = target ? target.height : fh;
       const bytes = w * h * 4;
-      // a free buffer of the right size (buffers of an old size are dropped once idle)
-      pbos = pbos.filter((b) => b.busy || b.bytes === bytes || (gl.deleteBuffer(b.buf), false));
-      let pbo = pbos.find((b) => !b.busy);
-      if (!pbo) {
-        pbo = { buf: gl.createBuffer()!, bytes, busy: false };
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo.buf);
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-        pbos.push(pbo);
-      }
+      const f = slots[(head + inflight) % MAX_INFLIGHT];
       const prevTarget = o.renderer.getRenderTarget();
       o.renderer.setRenderTarget(target); // through three's state cache, so it stays consistent
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbo.buf);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
+      if (f.bytes !== bytes) {
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
+        f.bytes = bytes;
+      }
+      if (profile) profile.time("readPixels", () => gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+      else gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
+      f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!f.sync) throw new Error("GPU readback fence unavailable");
       gl.flush();
       o.renderer.setRenderTarget(prevTarget);
+      if (profile) { f.issued = epoch(); profile.endFrame(); }
       credits--;
       stats.captured++;
-      pbo.busy = true;
-      inflight.push({ sync, pbo, w, h, gen: generation, t0, renderMs, seq: appliedSeq, format: octant ? FORMAT_OCTANT_CELLS : FORMAT_RGBA8_BOTTOM_UP });
+      f.w = w; f.h = h; f.gen = generation; f.t0 = t0; f.renderMs = renderMs; f.seq = appliedSeq;
+      f.format = octant ? FORMAT_OCTANT_CELLS : FORMAT_RGBA8_BOTTOM_UP;
+      inflight++;
       if (!polling) { polling = true; pollStart = performance.now(); yielder.port2.postMessage(0); }
     },
     canCapture: ready,
     inputApplied(seq: number) { appliedSeq = Math.max(appliedSeq, seq); },
     getStats: () => ({ ...stats }),
-    dispose() { ws.close(); for (const b of pbos) gl.deleteBuffer(b.buf); },
+    dispose() {
+      ws.close();
+      inflight = 0;
+      for (const slot of slots) { gl.deleteSync(slot.sync); gl.deleteBuffer(slot.buf); }
+    },
   };
 }

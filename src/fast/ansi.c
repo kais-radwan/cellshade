@@ -4,10 +4,33 @@
 // the high bytes. No per-character allocations, style interning or shaping.
 #include <stdint.h>
 #include <string.h>
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 typedef struct { uint32_t x, y, fg, bg, reverse, last; } Cursor;
 
 static inline int digit(unsigned c) { return c - '0' < 10; }
+
+#ifdef __SSE2__
+// RRR;GGG;BBB. Three decimal fields fit in three lanes. A negative
+// result asks the regular SGR parser to handle variable-width fields.
+// The caller checks the terminator and provides 16 bytes of lookahead.
+static inline int padded_rgb(const uint8_t *s) {
+  const __m128i d = _mm_sub_epi8(_mm_loadu_si128((const __m128i *)s), _mm_set1_epi8('0'));
+  const __m128i zero = _mm_setzero_si128();
+  const __m128i high = _mm_subs_epu8(d, _mm_set1_epi8(9));
+  const __m128i hundreds = _mm_and_si128(d, _mm_set1_epi32(255));
+  const __m128i tens = _mm_and_si128(_mm_srli_epi32(d, 8), _mm_set1_epi32(255));
+  const __m128i ones = _mm_and_si128(_mm_srli_epi32(d, 16), _mm_set1_epi32(255));
+  const __m128i values = _mm_add_epi16(ones, _mm_add_epi16(_mm_mullo_epi16(hundreds, _mm_set1_epi16(100)),
+                                                         _mm_mullo_epi16(tens, _mm_set1_epi16(10))));
+  const __m128i bad = _mm_or_si128(high, _mm_srli_epi32(values, 8));
+  if ((_mm_movemask_epi8(_mm_cmpeq_epi8(bad, zero)) & 0x777) != 0x777 || s[3] != ';' || s[7] != ';') return -1;
+  const __m128i bgr = _mm_shuffle_epi32(values, _MM_SHUFFLE(3, 0, 1, 2));
+  return _mm_cvtsi128_si32(_mm_packus_epi16(_mm_packs_epi32(bgr, zero), zero)) & 0xffffff;
+}
+#endif
 
 // The overwhelmingly common case is a 24-bit pen change. Consume it directly
 // without constructing an array of SGR arguments. Caller guarantees 12 bytes
@@ -69,6 +92,20 @@ int feed_ansi(const uint8_t *s, int len, uint32_t *cells, uint32_t cols, uint32_
     uint32_t cp = *s++;
     if (cp == 27) {
       if (s == end || *s++ != '[') return -1;
+#ifdef __SSE2__
+      if (end - s >= 21 && !memcmp(s, "48;2;", 5) && s[16] == 'm' && s[17] == ' ') {
+        int bg = padded_rgb(s + 5);
+        if (bg >= 0) {
+          c.bg = bg;
+          put(cells, &c, cols, glyphs[' ']);
+          s += 18;
+          continue;
+        }
+      } else if (end - s >= 38 && !memcmp(s, "38;2;", 5) && !memcmp(s + 16, ";48;2;", 6) && s[33] == 'm') {
+        int fg = padded_rgb(s + 5), bg = padded_rgb(s + 22);
+        if ((fg | bg) >= 0) { c.fg = fg; c.bg = bg; s += 34; continue; }
+      }
+#endif
       if (end - s >= 17 && (s[0] == '3' || s[0] == '4') && !memcmp(s + 1, "8;2;", 4)) {
         const uint8_t *p = rgb(s + 5, *s == '3' ? &c.fg : &c.bg);
         if (!p) return -1;
