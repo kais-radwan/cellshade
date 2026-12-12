@@ -1,6 +1,9 @@
 // The page only receives text control messages. Frames go in the opposite
 // direction, either directly or through a worker on the same loopback host.
+export interface PackConfig { deltas: boolean; residuals: boolean }
+
 interface WorkerSocket {
+  configurePack(config: PackConfig): void;
   readyState: number;
   acquire(bytes: number): Uint8Array<ArrayBuffer>;
   onmessage?: (e: MessageEvent) => void;
@@ -18,6 +21,7 @@ function openWorker(token: string): Promise<WorkerSocket> {
     let leased: Uint8Array<ArrayBuffer> | undefined;
     const socket: WorkerSocket = {
       readyState: WebSocket.CONNECTING,
+      configurePack(config) { worker.postMessage(config); },
       acquire(bytes) {
         const buffer = free.pop();
         leased = buffer && buffer.byteLength >= bytes

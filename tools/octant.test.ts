@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
+import { ChangedTiles } from "../src/sdk/changes";
 import { OctantFitter } from "../src/sdk/octant";
 
 // Record the source seen at draw time, including switches between borrowed
@@ -8,6 +9,7 @@ function fixture(allowTiling = true) {
   const original = new THREE.WebGLCubeRenderTarget(64);
   const state = {
     target: original as THREE.WebGLRenderTarget | null, face: 2, level: 1,
+    comparisons: [] as THREE.Texture[][],
     draws: [] as THREE.WebGLRenderTarget[],
     inputs: [] as THREE.Texture[], copies: 0, history: [] as number[], fail: false,
     toneMapping: THREE.ACESFilmicToneMapping, autoClear: true, shadowMap: { autoUpdate: true },
@@ -21,6 +23,7 @@ function fixture(allowTiling = true) {
     render(scene: THREE.Scene) {
       this.draws.push(this.target!);
       const material = (scene.children[0] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>).material;
+      if (material.uniforms.currentFrame) state.comparisons.push([material.uniforms.currentFrame.value, material.uniforms.lastFrame.value]);
       if (material.uniforms.src) this.inputs.push(material.uniforms.src.value);
       if (material.uniforms.hasPrev) this.history.push(material.uniforms.hasPrev.value);
       if (this.fail) throw new Error("draw failed");
@@ -111,4 +114,19 @@ test("a failed capture restores the application's renderer and preserves the las
   state.fail = false;
   expect(fit.run()).not.toBe(previous);
   expect(state.history).toEqual([0, 1]);
+});
+
+test("change detection samples the two fitted targets before another capture can reuse them", () => {
+  const { fit, state, original } = fixture();
+  const changes = new ChangedTiles(22, 7);
+  const first = fit.run(null, changes);
+  expect(state.draws.at(-1)).toBe(fit.changeMap!);
+  expect([fit.changeMap?.width, fit.changeMap?.height]).toEqual([2, 1]);
+  const second = fit.run(null, changes);
+  expect(first).not.toBe(second);
+  expect(state.comparisons.at(-1)?.[0]).toBe(second.texture);
+  expect(state.comparisons.at(-1)?.[1]).toBe(first.texture);
+  expect(state.target).toBe(original);
+  fit.configure(6, 4, 4, 8, 0, 0);
+  expect(fit.changeMap).toBeNull();
 });

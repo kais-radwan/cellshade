@@ -69,16 +69,22 @@ export class PageHost {
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block}</style>
 <script type="module" src="/app.js"></script>`;
 
+    let worker: string | undefined;
     this.server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: (req, server) => {
+      fetch: async (req, server) => {
         const u = new URL(req.url);
         if (u.pathname === "/frame-worker.js") {
           if (u.searchParams.get("token") !== this.token) return new Response("forbidden", { status: 403 });
-          return new Response(Bun.file(path.join(ROOT, "src/sdk/frame-worker.js")), { headers: {
+          if (!worker) {
+            const build = await Bun.build({ entrypoints: [path.join(ROOT, "src/sdk/frame-worker.ts")], target: "browser", format: "iife" });
+            if (!build.success) return new Response("worker build failed", { status: 500 });
+            worker = await build.outputs[0].text();
+          }
+          return new Response(worker, { headers: {
             "content-type": "text/javascript", "cache-control": "no-store",
-            "content-security-policy": "default-src 'none'; connect-src ws://127.0.0.1:" + server.port,
+            "content-security-policy": "default-src 'none'; script-src 'wasm-unsafe-eval'; connect-src ws://127.0.0.1:" + server.port,
           } });
         }
         if (river && u.pathname === "/") {

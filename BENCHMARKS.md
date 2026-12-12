@@ -36,6 +36,129 @@ all 15,674 received frames in the six lower-load passes, including warm-up.
 CPU pressure during Fast ranged from 4.3% to 10.8%. Thermal throttling
 continued, so small differences may vary on repeat runs.
 
+### Transfer experiments
+
+**Keep the existing defaults.** Worker packing and delayed credit use each helped
+Tokyo in this run, but neither consistently preserved latency and throughput
+across the three scenes. Each cell below gives Fast FPS and median
+capture-to-terminal latency in milliseconds. Compare within each row.
+
+| Scene | Page packing | Worker packing | Page + adaptive credits | Worker + adaptive credits |
+|---|---:|---:|---:|---:|
+| River, hour 17.8 | 22.37 / 83.38 | 22.07 / 85.69 | 20.93 / 79.31 | 19.83 / 84.34 |
+| Littlest Tokyo | 59.37 / 38.19 | 62.68 / 36.94 | 66.07 / 31.26 | 57.34 / 36.94 |
+| Courtyard | 89.64 / 27.29 | 74.79 / 35.21 | 80.65 / 29.52 | 78.91 / 30.96 |
+
+All four modes use a socket worker, two PBOs and a three-credit limit. The
+adaptive option delays spending a credit while there is still work in flight.
+On River with page packing this recovered 4.07 ms at a cost of 1.44 FPS.
+Moving compression into the worker trades a copy of the packed message for
+a copy of the entire 2.04 MB grid into worker WASM on compression attempts.
+Page packing averaged about 0.85 MB per socket message for River and 0.32–0.34 MB
+for Tokyo and Courtyard. Transferring buffer ownership itself needs no second
+copy of the payload.
+
+The [per-pass data](benchmarks/transfer-experiments.json) includes CPU pressure,
+temperature, throttling, transfer times, p95 latency and drops. The rows are
+medians of two passes in opposite launch order on the i7-1185G7 / Iris Xe on AC,
+with a private Weston display and the same Fast settings as the Chromium comparison.
+Each run warmed up for 3 seconds and measured 9 seconds. All 15,555 received
+frames were emitted. CPU pressure ranged from 6.3% to 37.5%, with the peak
+during Courtyard worker packing. That mode ranged from 55.65 to 93.92 FPS.
+Keep both passes in view. These Fast-only comparisons have different loads from
+the earlier Chromium pairs and cannot establish a new Chromium gap.
+
+#### Sparse readback
+
+A second series kept page packing and compared full reads against a GPU
+change mask and a predicted rectangle. Full reads cost 2,042,880 bytes per
+frame. GPU bytes include masks and any retries. These are medians from two
+passes in reverse order, each with 2 seconds of warm-up and 6 seconds timed.
+
+| Scene | GPU bytes/frame with mask | Full → mask FPS | Full → mask p50 (ms) | Full → mask p95 (ms) |
+|---|---:|---:|---:|---:|
+| Calibration, moving marker | 52,297 | 109.08 → 115.04 | 17.20 → 12.58 | 25.80 → 21.47 |
+| Littlest Tokyo | 929,830 | 55.06 → 53.30 | 40.12 → 39.65 | 55.21 → 60.10 |
+| Courtyard | 2,059,200 | 76.97 → 74.94 | 31.25 → 30.92 | 44.67 → 44.15 |
+
+Localized motion on the calibration card cut readback by 97.4% and lowered
+latency in both passes. Tokyo cut readback by 54.5%, but its p95 rose on
+aggregate. Courtyard needed the entire grid plus the 16,320-byte mask.
+The shader, CPU reconstruction and occasional extra fence can outweigh the
+transfer savings. All 7,546 received frames were emitted in this series.
+
+For exactness, fixed-step captures of 225 calibration frames at 319 × 89
+(including a marker wrap) and 40 Tokyo frames at 960 × 266 matched the full
+readback byte for byte with both page and worker packing. The recording
+hashes are in the [same report](benchmarks/transfer-experiments.json).
+
+Use the [transfer options](docs/rendering.md#transfer-experiments) independently
+or together. To test a latency budget, substitute the p50 of a local control run
+for the example limit below.
+
+```sh
+bun run bench:chromium --scene world --param workerPack=1
+bun run bench:chromium --scene river --param adaptiveCredits=1
+bun run bench:chromium --scene gltf --param model=LittlestTokyo.glb --param gpuDiff=1 --max-capture-ms 40
+```
+
+#### Adaptive sparse readback
+
+For localized motion, try `--param gpuDiff=auto`. The predictor can read
+two separate areas in one PBO, verify both against the GPU mask and fetch
+the mask and partial pixels together. It temporarily stops checking for
+changes when the predicted area is large or the prediction misses repeatedly.
+Full readback remains the default.
+
+The calibration scene now accepts `--param markers=2` to move two blocks
+in opposite directions near opposite edges. One bounding rectangle often
+includes most of the unchanged image between them. The table gives the
+median of two passes per mode on battery, each with two seconds of warm-up
+and six seconds timed. Each pass used a fresh browser for each mode.
+The second pass reversed the order. The page packed the frames and the
+worker sent them with three credits. All runs used Fast at size 1, zero
+tolerance, no pacing and the same 120 FPS cap.
+
+| Markers | Readback | GPU bytes/frame | FPS | Capture p50 (ms) | Capture p95 (ms) |
+|---|---|---:|---:|---:|---:|
+| One | Full | 2,042,880 | 107.44 | 16.20 | 19.71 |
+| One | Single rectangle | 51,638 | 107.81 | 14.41 | 18.49 |
+| One | Adaptive | 48,718 | 108.70 | 12.28 | 16.85 |
+| Two | Full | 2,042,880 | 106.73 | 16.54 | 20.39 |
+| Two | Single rectangle | 993,447 | 106.92 | 17.04 | 22.65 |
+| Two | Adaptive | 73,130 | 107.42 | 13.76 | 18.42 |
+
+With two markers, adaptive readback reduced requested bytes by 96.4%
+against full readback and 92.6% against a single rectangle. Both latency
+percentiles improved in both orders. The FPS differences were small.
+For fixed-step validation, 225 two-marker frames at 319 × 89, 40 Tokyo
+frames at 960 × 266 and 70 Courtyard frames at 321 × 91 matched full
+readback byte for byte using both packers.
+
+In Courtyard the adaptive mode used the comparison shader on 63 of 1,158
+frames. It requested about 0.04% more bytes than full readback, including
+probes. In an offline replay of 150 River frames, the predictor checked five
+masks and selected full reads throughout. The replay computed each mask on
+the CPU from consecutive fitted frames and used one capture at a time.
+It provides no live timing measurement.
+
+Tokyo's adaptive reads averaged about 0.935 MB per frame across both series,
+a 54% reduction. CPU pressure varied from 13% to 68% during Tokyo and 9%
+to 44% during Courtyard. Tokyo's median capture latency went from 53.5 to
+68.2 ms in the first comparison and from 70.9 to 62.3 ms in the repeat.
+This variation makes the latency and throughput effects in those scenes
+inconclusive. All 16,198 frames received across the live comparisons were
+emitted. The [per-pass results and recording hashes](benchmarks/sparse-readback.json)
+include both Tokyo series.
+
+Compare the modes with the same camera, power source and display settings.
+
+```sh
+for mode in 0 1 auto; do
+  bun run bench:chromium --scene calibration --param markers=2 --param gpuDiff="$mode"
+done
+```
+
 ### Original baseline
 
 | Scene | Added ms/frame | Range across pairs (ms) | FPS retained | Chromium ms/frame (FPS) | Fast ms/frame (FPS) |
@@ -90,9 +213,10 @@ and public quality controls.
 
 `bun run test:chromium` exercises one short courtyard pair. Run `bun test` for the
 validation and regression tests without opening windows. To enforce a performance
-budget, add `--max-added-ms MS`, `--max-loss PCT` or both to `bench:chromium`. The
-command saves the report and exits nonzero if any scene's median paired increase
-in frame time or FPS loss exceeds the corresponding limit.
+budget, add `--max-added-ms MS`, `--max-loss PCT` or `--max-capture-ms MS` to
+`bench:chromium`. The last flag limits the median of the Fast runs' p50
+capture-to-terminal latencies for each scene. The command saves the report and
+exits nonzero if any requested limit is exceeded.
 Choose that budget from repeated measurements on the machine and scene under test.
 
 To separate the worker's effect from the extra credit, compare these three runs

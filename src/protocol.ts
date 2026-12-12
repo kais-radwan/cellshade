@@ -15,7 +15,7 @@
 //   32 f32  renderMs (app simulation + render on the page)
 //   36 f32  readbackMs (readPixels issue -> fence signalled -> bytes on the CPU)
 //   40 u32  inputSeq (highest input event applied before this frame was rendered)
-//   44 u32  reserved
+//   44 u32  GPU readback bytes including change mask and retries (0 = ordinary full read)
 //   48 ...  pixels, or octant deltas relative to frameId-1 of the same generation.
 //           Pairs use a little-endian 16-bit mask per 256-byte block followed
 //           by the indicated 16-byte pairs. Residuals start with a literal
@@ -50,6 +50,7 @@ export interface FrameHeader {
   stride: number;
   renderMs: number;
   readbackMs: number;
+  gpuBytes?: number;
   inputSeq: number;
 }
 
@@ -67,7 +68,7 @@ export function writeFrameHeader(view: DataView, h: FrameHeader): void {
   view.setFloat32(32, h.renderMs, true);
   view.setFloat32(36, h.readbackMs, true);
   view.setUint32(40, h.inputSeq, true);
-  view.setUint32(44, 0, true);
+  view.setUint32(44, h.gpuBytes ?? 0, true);
 }
 
 /** Validates and parses a frame message; throws on anything malformed or out of bounds. */
@@ -91,7 +92,7 @@ export function readFrameHeader(buf: Uint8Array): FrameHeader {
     stride: view.getUint32(28, true),
     renderMs: view.getFloat32(32, true),
     readbackMs: view.getFloat32(36, true),
-    inputSeq: view.getUint32(40, true),
+    inputSeq: view.getUint32(40, true), gpuBytes: view.getUint32(44, true),
   };
   if (h.width === 0 || h.height === 0 || h.width * h.height > MAX_FRAME_PIXELS) throw new Error("frame size out of bounds");
   if (h.stride !== h.width * 4) throw new Error("unexpected stride");
@@ -124,12 +125,13 @@ export type HostToPage =
       cellDeltas?: boolean;
       /** The host also supports the per-cell delta encoding. */
       cellResiduals?: boolean;
+      adaptiveCredits?: boolean;
     }
   | { t: "credit" }
   | { t: "input"; seq: number; event: TerminalInputEvent };
 
 export type PageToHost =
-  | { t: "hello"; gl: string; webgl2: boolean; userAgent: string; frameWorker?: boolean }
+  | { t: "hello"; gl: string; webgl2: boolean; userAgent: string; frameWorker?: boolean; workerPack?: boolean }
   | { t: "ready"; generation: number }
   | { t: "error"; message: string }
   | { t: "log"; level: string; message: string };

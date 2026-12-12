@@ -8,6 +8,8 @@ import {
 } from "../protocol";
 import { OctantFitter, PassProfiler } from "./octant";
 import { FramePacket } from "./packet";
+import { ChangedTiles, type ReadPlan } from "./changes";
+import { AdaptiveCredits } from "./credits";
 import { openSocket } from "./socket";
 
 export type { TerminalInputEvent };
@@ -63,6 +65,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   const gl = o.renderer.getContext() as WebGL2RenderingContext;
   const { ws, worker } = await openSocket(token, !!o.onCaptureReady && params.get("frameWorker") === "1");
   const acquire = "acquire" in ws ? ws.acquire : undefined;
+  const packWorker = "configurePack" in ws && params.get("workerPack") === "1" ? ws : null;
   const profile = params.get("gpuprof") === "1" ? new PassProfiler(gl) : null;
   let profiled = 0, readMs = 0, waitMs = 0, overlapped = 0;
   let emptySince = 0, emptyMs = 0, draws = 0;
@@ -80,7 +83,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   const dbg = gl.getExtension("WEBGL_debug_renderer_info");
   const driver: string = gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
   ws.send(JSON.stringify({
-    t: "hello", webgl2: gl instanceof WebGL2RenderingContext, userAgent: navigator.userAgent, frameWorker: worker,
+    t: "hello", webgl2: gl instanceof WebGL2RenderingContext, userAgent: navigator.userAgent, frameWorker: worker, workerPack: !!packWorker,
     gl: driver,
   }));
 
@@ -96,12 +99,15 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   // readback, even across a resize or backend switch.
   const slots = Array.from({ length: MAX_INFLIGHT }, () => ({
     buf: gl.createBuffer()!, bytes: 0, sync: null as WebGLSync | null,
+    plan: null as ReadPlan | null, target: null as WebGLRenderTarget | null, gpuBytes: 0, checkMs: 0,
     w: 0, h: 0, gen: 0, t0: 0, issued: 0, renderMs: 0, seq: 0, format: 0,
   }));
   let head = 0, inflight = 0;
   let fitter: OctantFitter | null = null;
   const stats: TerminalStats = { captured: 0, skippedNoCredit: 0, skippedBusy: 0, sent: 0 };
-  const ready = () => !!cfg && credits > 0 && inflight < MAX_INFLIGHT;
+  let changes: ChangedTiles | undefined;
+  let adaptive: AdaptiveCredits | undefined;
+  const ready = () => !!cfg && credits > 0 && inflight < MAX_INFLIGHT && !adaptive?.holding;
   let kickLoop = () => {
     if (o.onCaptureReady && ready()) queueMicrotask(() => { if (ready()) o.onCaptureReady?.(); });
   };
@@ -114,15 +120,20 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
     if (m.t === "credit") { credits = Math.min(MAX_INFLIGHT + Number(worker), credits + 1); kickLoop(); }
     else if (m.t === "config") {
       generation = m.generation;
+      adaptive = m.adaptiveCredits ? new AdaptiveCredits() : undefined;
       emptySince = 0;
       packet.reset();
       cellDeltas = !!m.cellDeltas && m.mode === "octant";
       cellResiduals = cellDeltas && !!m.cellResiduals;
+      packWorker?.configurePack({ deltas: cellDeltas, residuals: cellResiduals });
       credits = 0; // the host grants fresh credits for the new generation
       cfg = {
         width: m.width, height: m.height, autopilot: m.autopilot, scene: m.scene, mode: m.mode, cols: m.cols, rows: m.rows,
         cellW: m.cellW, cellH: m.cellH, simplicity: m.simplicity, hysteresis: m.hysteresis, fixedDt: m.fixedDt, displayAspect: m.displayAspect,
       };
+      const diff = params.get("gpuDiff");
+      changes = cfg.mode === "octant" && (diff === "1" || diff === "auto")
+        ? new ChangedTiles(2 * cfg.cols, cfg.rows, diff === "auto") : undefined;
       if (cfg.mode === "octant") {
         fitter ??= new OctantFitter(o.renderer, !softwareRenderer(driver));
         fitter.configure(cfg.cols, cfg.rows, cfg.cellW, cfg.cellH, cfg.simplicity, cfg.hysteresis, {}, undefined, m.sampleGrid ?? "fine");
@@ -137,6 +148,43 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   };
   ws.onclose = () => { credits = 0; };
 
+  function issue(f: typeof slots[number], target: WebGLRenderTarget | null) {
+    const renderer = o.renderer;
+    const before = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), level = renderer.getActiveMipmapLevel();
+    const full = f.w * f.h * 4, bytes = full + (changes?.mask.length ?? 0);
+    const read = () => {
+      if (f.plan && changes) {
+        let offset = changes.mask.length;
+        for (const r of f.plan) {
+          gl.readPixels(r.x, r.y, r.w, r.h, gl.RGBA, gl.UNSIGNED_BYTE, offset);
+          offset += r.w * r.h * 4;
+        }
+        renderer.setRenderTarget(fitter!.changeMap);
+        gl.readPixels(0, 0, changes.cols, changes.rows, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        f.gpuBytes = offset;
+      } else {
+        gl.readPixels(0, 0, f.w, f.h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        if (f.gpuBytes) f.gpuBytes += full; // missed prediction
+      }
+    };
+    try {
+      renderer.setRenderTarget(target);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
+      if (f.bytes !== bytes) {
+        gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
+        f.bytes = bytes;
+      }
+      if (profile) profile.time("readPixels", read);
+      else read();
+      f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!f.sync) throw new Error("GPU readback fence unavailable");
+      gl.flush();
+    } finally {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      renderer.setRenderTarget(before, face, level);
+    }
+  }
+
   // Poll the fence with MessageChannel yields: chained setTimeout calls are clamped to >= 4 ms by the browser,
   // which alone would cost a quarter of a 60 fps frame. Fall back to 1 ms timers after ~3 ms of spinning.
   const yielder = new MessageChannel();
@@ -150,32 +198,57 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
       const f = slots[head];
       const st = gl.clientWaitSync(f.sync!, 0, 0);
       if (st === gl.TIMEOUT_EXPIRED) {
+        if (adaptive?.release(epoch())) kickLoop();
         polling = true;
         if (performance.now() - pollStart < 3) yielder.port2.postMessage(0); else setTimeout(poll, 1);
         return;
       }
-      head = (head + 1) % MAX_INFLIGHT;
-      inflight--;
       gl.deleteSync(f.sync);
       f.sync = null;
-      kickLoop();
+      const valid = st !== gl.WAIT_FAILED && f.gen === generation && ws.readyState === WebSocket.OPEN;
+      if (valid && f.plan && changes) {
+        const beforeCheck = profile ? epoch() : 0;
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
+        const covered = changes.check(gl, f.plan, f.gpuBytes);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        if (profile) f.checkMs = epoch() - beforeCheck;
+        if (!covered) {
+          // Two ping-pong targets for two PBO slots. Keep this slot live
+          // until its full retry completes, before the fitter reuses it.
+          f.plan = null;
+          issue(f, f.target);
+          continue;
+        }
+      }
+      f.target = null;
+      head = (head + 1) % MAX_INFLIGHT;
+      inflight--;
       pollStart = performance.now();
-      if (st === gl.WAIT_FAILED || f.gen !== generation || ws.readyState !== WebSocket.OPEN) continue;
+      if (!valid) {
+        if (f.gen === generation) changes?.invalidate();
+        if (adaptive && !inflight) adaptive.release(Infinity);
+        kickLoop();
+        continue;
+      }
       const bytes = f.w * f.h * 4;
-      const pixels = packet.pixels(bytes, cellDeltas, acquire);
+      const pixels = packet.pixels(bytes, cellDeltas && !packWorker, acquire);
       const beforeCopy = profile ? epoch() : 0;
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
+      if (changes && f.gpuBytes) changes.read(gl, f.plan, pixels, packet.alternating);
+      else gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
       const copied = epoch(), readbackMs = copied - f.t0;
+      adaptive?.complete(f.t0, copied, inflight);
+      kickLoop();
       if (profile) {
         // Fence age includes queued renders and polling, not just the GPU copy.
-        waitMs += beforeCopy - f.issued;
-        readMs += copied - beforeCopy;
+        // Partial plans can fetch all their pixels while checking the mask.
+        waitMs += beforeCopy - f.issued - f.checkMs;
+        readMs += copied - beforeCopy + f.checkMs;
         if (inflight) overlapped++;
         else emptySince = beforeCopy;
         if (++profiled === 60) {
-          console.warn(`gpuprof readback: fence age ${(waitMs / 60).toFixed(2)} ms, getBufferSubData ${(readMs / 60).toFixed(2)} ms, newer capture in flight ${overlapped}/60`);
+          console.warn(`gpuprof readback: fence age ${(waitMs / 60).toFixed(2)} ms, copy and reconstruction ${(readMs / 60).toFixed(2)} ms, newer capture in flight ${overlapped}/60`);
           profiled = waitMs = readMs = overlapped = 0;
         }
       }
@@ -183,7 +256,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
       writeFrameHeader(new DataView(message.buffer, message.byteOffset, FRAME_HEADER_BYTES), {
         delta: message.byteLength !== FRAME_HEADER_BYTES + bytes, residuals: packet.residuals,
         format: f.format, generation: f.gen, frameId: ++frameId, captureTime: f.t0, width: f.w, height: f.h, stride: f.w * 4,
-        renderMs: f.renderMs, readbackMs, inputSeq: f.seq,
+        renderMs: f.renderMs, readbackMs, gpuBytes: f.gpuBytes, inputSeq: f.seq,
       });
       ws.send(message); // copied or transferred before the next readback
       stats.sent++;
@@ -234,38 +307,25 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
     } : undefined,
     capture(renderMs = 0) {
       if (!cfg || credits <= 0) { stats.skippedNoCredit++; return; }
-      if (inflight >= MAX_INFLIGHT) { stats.skippedBusy++; return; }
+      if (inflight >= MAX_INFLIGHT || adaptive?.holding) { stats.skippedBusy++; return; }
       let target = o.captureTarget?.() ?? null;
       const fw = target ? target.width : gl.drawingBufferWidth, fh = target ? target.height : gl.drawingBufferHeight;
       if (fw !== cfg.width || fh !== cfg.height) return; // app has not applied the new size yet
       const t0 = epoch();
       const octant = cfg.mode === "octant" && fitter !== null;
-      if (octant) target = fitter!.run(target);
+      const plan = changes?.plan() ?? null;
+      if (octant) target = fitter!.run(target, plan ? changes : undefined);
       const w = target ? target.width : fw, h = target ? target.height : fh;
-      const bytes = w * h * 4;
       const f = slots[(head + inflight) % MAX_INFLIGHT];
-      const prevTarget = o.renderer.getRenderTarget();
-      const face = o.renderer.getActiveCubeFace(), level = o.renderer.getActiveMipmapLevel();
-      try {
-        o.renderer.setRenderTarget(target); // through three's state cache, so it stays consistent
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
-        if (f.bytes !== bytes) {
-          gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
-          f.bytes = bytes;
-        }
-        if (profile) profile.time("readPixels", () => gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0));
-        else gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-        f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-        if (!f.sync) throw new Error("GPU readback fence unavailable");
-        gl.flush();
-      } finally {
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-        o.renderer.setRenderTarget(prevTarget, face, level);
-      }
+      f.w = w; f.h = h;
+      f.plan = plan;
+      f.target = plan ? target : null;
+      f.gpuBytes = f.checkMs = 0;
+      issue(f, target);
       if (profile) { f.issued = epoch(); profile.endFrame(); }
       credits--;
       stats.captured++;
-      f.w = w; f.h = h; f.gen = generation; f.t0 = t0; f.renderMs = renderMs; f.seq = appliedSeq;
+      f.gen = generation; f.t0 = t0; f.renderMs = renderMs; f.seq = appliedSeq;
       f.format = octant ? FORMAT_OCTANT_CELLS : FORMAT_RGBA8_BOTTOM_UP;
       inflight++;
       if (!polling) { polling = true; pollStart = performance.now(); yielder.port2.postMessage(0); }

@@ -18,7 +18,10 @@ test("ordinary scene hosts serve the frame worker only with the session token", 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("javascript");
     expect(response.headers.get("content-security-policy")).toContain("connect-src ws://" + url.host);
-    expect(await response.text()).toContain("new WebSocket");
+    expect(response.headers.get("content-security-policy")).toContain("script-src 'wasm-unsafe-eval'");
+    const script = await response.text();
+    expect(script).toContain("new WebSocket");
+    expect(script).toContain("WebAssembly.Module");
   } finally { await host.stop(); }
 });
 

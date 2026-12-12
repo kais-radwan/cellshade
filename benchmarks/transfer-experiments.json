@@ -1,0 +1,228 @@
+{
+  "setup": "Fast truecolour octants, 960x266, dots, zero tolerance, pacing off, 120 FPS cap, ANGLE Vulkan. Each trial uses a fresh browser. All passes included. Key order within each pass is launch order.",
+  "metrics": "FPS and p50/p95 in milliseconds exclude warm-up. Received, dropped, residuals and mean bytes include warm-up. GPU bytes are requested pixel payloads including masks and retries. Full readback runs predate the counter and use 1920 x 266 x 4. Load samples bracket successive trials.",
+  "modes": {
+    "page": {},
+    "pack": {"workerPack": "1"},
+    "packadapt": {"workerPack": "1", "adaptiveCredits": "1"},
+    "pageadapt": {"adaptiveCredits": "1"},
+    "diff": {"gpuDiff": "1"}
+  },
+  "series": [
+    {
+      "name": "live-pack",
+      "passes": [
+        {
+          "scene": "gltf",
+          "params": {"compareChromium": "1", "model": "LittlestTokyo.glb"},
+          "hash": "85b33b9aed48d97536560ec210bc190ed116985bc3eab681598b4112a0a815ef",
+          "load": [
+            {"load1": 8.38, "packageC": 95, "core0ThrottleCount": 621962, "acOnline": true},
+            {"load1": 8.06, "packageC": 100, "core0ThrottleCount": 622099, "acOnline": true},
+            {"load1": 7.01, "packageC": 100, "core0ThrottleCount": 622231, "acOnline": true},
+            {"load1": 7.17, "packageC": 100, "core0ThrottleCount": 622904, "acOnline": true},
+            {"load1": 7.61, "packageC": 100, "core0ThrottleCount": 623549, "acOnline": true}
+          ],
+          "results": {
+            "page": {"fps": 62.1, "p50": 36.36, "p95": 46.86, "readbackP50": 22.2, "transferP50": 5.34, "cpuPressurePct": 10.92, "gpuBytes": 2042880, "wireBytes": 315078, "residuals": 750, "received": 751, "dropped": 0},
+            "pack": {"fps": 67.11, "p50": 35.06, "p95": 42.56, "readbackP50": 21.5, "transferP50": 5.64, "cpuPressurePct": 7.26, "gpuBytes": 2042880, "wireBytes": 311920, "residuals": 789, "received": 790, "dropped": 0},
+            "packadapt": {"fps": 50.6, "p50": 40.09, "p95": 77.45, "readbackP50": 22.9, "transferP50": 7.34, "cpuPressurePct": 25.76, "gpuBytes": 2042880, "wireBytes": 326840, "residuals": 588, "received": 589, "dropped": 0},
+            "pageadapt": {"fps": 63.32, "p50": 32.83, "p95": 41.33, "readbackP50": 19.8, "transferP50": 4.87, "cpuPressurePct": 11.06, "gpuBytes": 2042880, "wireBytes": 314745, "residuals": 755, "received": 756, "dropped": 0}
+          }
+        },
+        {
+          "scene": "gltf",
+          "params": {"compareChromium": "1", "model": "LittlestTokyo.glb"},
+          "hash": "85b33b9aed48d97536560ec210bc190ed116985bc3eab681598b4112a0a815ef",
+          "load": [
+            {"load1": 7.61, "packageC": 100, "core0ThrottleCount": 623549, "acOnline": true},
+            {"load1": 6.88, "packageC": 100, "core0ThrottleCount": 624119, "acOnline": true},
+            {"load1": 7.36, "packageC": 98, "core0ThrottleCount": 625039, "acOnline": true},
+            {"load1": 7.17, "packageC": 100, "core0ThrottleCount": 626880, "acOnline": true},
+            {"load1": 8.07, "packageC": 99, "core0ThrottleCount": 628476, "acOnline": true}
+          ],
+          "results": {
+            "pageadapt": {"fps": 68.81, "p50": 29.69, "p95": 37.6, "readbackP50": 18.5, "transferP50": 3.99, "cpuPressurePct": 8.03, "gpuBytes": 2042880, "wireBytes": 308600, "residuals": 795, "received": 796, "dropped": 0},
+            "packadapt": {"fps": 64.08, "p50": 33.79, "p95": 44.8, "readbackP50": 20.4, "transferP50": 5.28, "cpuPressurePct": 14.94, "gpuBytes": 2042880, "wireBytes": 312204, "residuals": 747, "received": 748, "dropped": 0},
+            "pack": {"fps": 58.24, "p50": 38.82, "p95": 54.45, "readbackP50": 22.6, "transferP50": 7.39, "cpuPressurePct": 20.43, "gpuBytes": 2042880, "wireBytes": 318500, "residuals": 700, "received": 701, "dropped": 0},
+            "page": {"fps": 56.64, "p50": 40.02, "p95": 52.95, "readbackP50": 22.1, "transferP50": 8.74, "cpuPressurePct": 24.79, "gpuBytes": 2042880, "wireBytes": 318953, "residuals": 664, "received": 665, "dropped": 0}
+          }
+        },
+        {
+          "scene": "river",
+          "params": {"hour": "17.8"},
+          "hash": "2391e28bf7f2cbb496383f5d209eac111de1c1d71bee63cbe40f80a5fbc8451e",
+          "load": [
+            {"load1": 2.75, "packageC": 80, "core0ThrottleCount": 611336, "acOnline": true},
+            {"load1": 3.36, "packageC": 91, "core0ThrottleCount": 611349, "acOnline": true},
+            {"load1": 4.07, "packageC": 98, "core0ThrottleCount": 611965, "acOnline": true},
+            {"load1": 5, "packageC": 98, "core0ThrottleCount": 612966, "acOnline": true},
+            {"load1": 6.34, "packageC": 96, "core0ThrottleCount": 616123, "acOnline": true}
+          ],
+          "results": {
+            "page": {"fps": 22.66, "p50": 82.67, "p95": 111.29, "readbackP50": 68.8, "transferP50": 4.24, "cpuPressurePct": 6.32, "gpuBytes": 2042880, "wireBytes": 851712, "residuals": 274, "received": 275, "dropped": 0},
+            "pack": {"fps": 21.9, "p50": 86, "p95": 116.7, "readbackP50": 70.5, "transferP50": 4.78, "cpuPressurePct": 9.13, "gpuBytes": 2042880, "wireBytes": 858126, "residuals": 267, "received": 268, "dropped": 0},
+            "packadapt": {"fps": 18.69, "p50": 89.68, "p95": 131.16, "readbackP50": 67, "transferP50": 5.77, "cpuPressurePct": 29.83, "gpuBytes": 2042880, "wireBytes": 873562, "residuals": 227, "received": 228, "dropped": 0},
+            "pageadapt": {"fps": 22.34, "p50": 74.13, "p95": 97.89, "readbackP50": 61, "transferP50": 4.27, "cpuPressurePct": 17.21, "gpuBytes": 2042880, "wireBytes": 858512, "residuals": 250, "received": 251, "dropped": 0}
+          }
+        },
+        {
+          "scene": "river",
+          "params": {"hour": "17.8"},
+          "hash": "2391e28bf7f2cbb496383f5d209eac111de1c1d71bee63cbe40f80a5fbc8451e",
+          "load": [
+            {"load1": 6.34, "packageC": 95, "core0ThrottleCount": 616123, "acOnline": true},
+            {"load1": 5.69, "packageC": 95, "core0ThrottleCount": 617144, "acOnline": true},
+            {"load1": 6.34, "packageC": 100, "core0ThrottleCount": 618268, "acOnline": true},
+            {"load1": 10.18, "packageC": 97, "core0ThrottleCount": 621217, "acOnline": true},
+            {"load1": 8.38, "packageC": 96, "core0ThrottleCount": 621962, "acOnline": true}
+          ],
+          "results": {
+            "pageadapt": {"fps": 19.52, "p50": 84.49, "p95": 108.16, "readbackP50": 65.9, "transferP50": 5.28, "cpuPressurePct": 14.01, "gpuBytes": 2042880, "wireBytes": 866939, "residuals": 242, "received": 243, "dropped": 0},
+            "packadapt": {"fps": 20.97, "p50": 78.99, "p95": 107.86, "readbackP50": 63.9, "transferP50": 4.46, "cpuPressurePct": 11.3, "gpuBytes": 2042880, "wireBytes": 858567, "residuals": 258, "received": 259, "dropped": 0},
+            "pack": {"fps": 22.24, "p50": 85.38, "p95": 114.85, "readbackP50": 70.6, "transferP50": 4.58, "cpuPressurePct": 11.75, "gpuBytes": 2042880, "wireBytes": 857342, "residuals": 262, "received": 263, "dropped": 0},
+            "page": {"fps": 22.07, "p50": 84.09, "p95": 113.04, "readbackP50": 69.6, "transferP50": 4.49, "cpuPressurePct": 9.78, "gpuBytes": 2042880, "wireBytes": 855060, "residuals": 266, "received": 267, "dropped": 0}
+          }
+        },
+        {
+          "scene": "world",
+          "params": {"compareChromium": "1"},
+          "hash": "e8cf11257d75e1512f043e06d91e345a1d3a409fad8e202f3c1e30e88a1f3d7b",
+          "load": [
+            {"load1": 8.07, "packageC": 99, "core0ThrottleCount": 628476, "acOnline": true},
+            {"load1": 7.98, "packageC": 100, "core0ThrottleCount": 630165, "acOnline": true},
+            {"load1": 10.02, "packageC": 100, "core0ThrottleCount": 631757, "acOnline": true},
+            {"load1": 9.08, "packageC": 100, "core0ThrottleCount": 633391, "acOnline": true},
+            {"load1": 9.3, "packageC": 100, "core0ThrottleCount": 635388, "acOnline": true}
+          ],
+          "results": {
+            "page": {"fps": 85.85, "p50": 28.17, "p95": 39.92, "readbackP50": 15.9, "transferP50": 4.75, "cpuPressurePct": 17.26, "gpuBytes": 2042880, "wireBytes": 343504, "residuals": 971, "received": 972, "dropped": 0},
+            "pack": {"fps": 55.65, "p50": 43.16, "p95": 72.26, "readbackP50": 20.3, "transferP50": 11.68, "cpuPressurePct": 37.47, "gpuBytes": 2042880, "wireBytes": 386383, "residuals": 729, "received": 730, "dropped": 0},
+            "packadapt": {"fps": 85.9, "p50": 28.57, "p95": 41.08, "readbackP50": 14.7, "transferP50": 5.16, "cpuPressurePct": 11.4, "gpuBytes": 2042880, "wireBytes": 336507, "residuals": 1035, "received": 1036, "dropped": 0},
+            "pageadapt": {"fps": 76.25, "p50": 31.36, "p95": 45.65, "readbackP50": 16.5, "transferP50": 5.71, "cpuPressurePct": 19.73, "gpuBytes": 2042880, "wireBytes": 351507, "residuals": 909, "received": 910, "dropped": 0}
+          }
+        },
+        {
+          "scene": "world",
+          "params": {"compareChromium": "1"},
+          "hash": "e8cf11257d75e1512f043e06d91e345a1d3a409fad8e202f3c1e30e88a1f3d7b",
+          "load": [
+            {"load1": 9.3, "packageC": 100, "core0ThrottleCount": 635388, "acOnline": true},
+            {"load1": 9.85, "packageC": 100, "core0ThrottleCount": 637086, "acOnline": true},
+            {"load1": 9.1, "packageC": 100, "core0ThrottleCount": 639159, "acOnline": true},
+            {"load1": 8.73, "packageC": 100, "core0ThrottleCount": 640908, "acOnline": true},
+            {"load1": 7.54, "packageC": 100, "core0ThrottleCount": 642459, "acOnline": true}
+          ],
+          "results": {
+            "pageadapt": {"fps": 85.04, "p50": 27.67, "p95": 38.49, "readbackP50": 15.5, "transferP50": 4.39, "cpuPressurePct": 10.8, "gpuBytes": 2042880, "wireBytes": 335489, "residuals": 1002, "received": 1003, "dropped": 0},
+            "packadapt": {"fps": 71.91, "p50": 33.34, "p95": 50.6, "readbackP50": 17.1, "transferP50": 6.84, "cpuPressurePct": 17.41, "gpuBytes": 2042880, "wireBytes": 365256, "residuals": 878, "received": 879, "dropped": 0},
+            "pack": {"fps": 93.92, "p50": 27.25, "p95": 33.56, "readbackP50": 14.1, "transferP50": 5.42, "cpuPressurePct": 10.4, "gpuBytes": 2042880, "wireBytes": 336502, "residuals": 1067, "received": 1068, "dropped": 0},
+            "page": {"fps": 93.42, "p50": 26.4, "p95": 33.61, "readbackP50": 15.2, "transferP50": 4.25, "cpuPressurePct": 7.76, "gpuBytes": 2042880, "wireBytes": 329162, "residuals": 1106, "received": 1107, "dropped": 0}
+          }
+        }
+      ],
+      "environment": {"date": "2026-12-12T17:17:15.468Z", "commit": "d433d7bfae0c504ee33e16895f28da209d981e71", "dirty": true, "platform": "linux", "kernel": "7.1.8-arch1-3", "arch": "x64", "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz", "logicalCpus": 8, "bun": "1.3.8", "display": "weston-headless-gl"},
+      "durationMs": 9000,
+      "warmupMs": 3000
+    },
+    {
+      "name": "live-diff",
+      "passes": [
+        {
+          "scene": "calibration",
+          "params": {"compareChromium": "1"},
+          "hash": "ec4425947b64b8898d3458bddb68c013ee250159ebc6934280d619f5f19c27ed",
+          "load": [
+            {"load1": 9.15, "packageC": 100, "core0ThrottleCount": 649891, "acOnline": true},
+            {"load1": 9.18, "packageC": 100, "core0ThrottleCount": 651423, "acOnline": true},
+            {"load1": 9.23, "packageC": 100, "core0ThrottleCount": 652261, "acOnline": true}
+          ],
+          "results": {
+            "page": {"fps": 104.03, "p50": 18.83, "p95": 28.53, "readbackP50": 14.5, "transferP50": 1.85, "cpuPressurePct": 26.4, "gpuBytes": 2042880, "wireBytes": 4055, "residuals": 787, "received": 788, "dropped": 0},
+            "diff": {"fps": 113.48, "p50": 14.17, "p95": 24.83, "readbackP50": 9, "transferP50": 2.08, "cpuPressurePct": 14.61, "gpuBytes": 53284, "wireBytes": 3675, "residuals": 894, "received": 895, "dropped": 0}
+          }
+        },
+        {
+          "scene": "calibration",
+          "params": {"compareChromium": "1"},
+          "hash": "ec4425947b64b8898d3458bddb68c013ee250159ebc6934280d619f5f19c27ed",
+          "load": [
+            {"load1": 9.23, "packageC": 98, "core0ThrottleCount": 652261, "acOnline": true},
+            {"load1": 8.12, "packageC": 100, "core0ThrottleCount": 652952, "acOnline": true},
+            {"load1": 8.11, "packageC": 100, "core0ThrottleCount": 653757, "acOnline": true}
+          ],
+          "results": {
+            "diff": {"fps": 116.59, "p50": 10.98, "p95": 18.11, "readbackP50": 8.2, "transferP50": 1.03, "cpuPressurePct": 12, "gpuBytes": 51309, "wireBytes": 3694, "residuals": 889, "received": 890, "dropped": 0},
+            "page": {"fps": 114.13, "p50": 15.57, "p95": 23.07, "readbackP50": 11.7, "transferP50": 1.23, "cpuPressurePct": 10.31, "gpuBytes": 2042880, "wireBytes": 3637, "residuals": 905, "received": 906, "dropped": 0}
+          }
+        },
+        {
+          "scene": "gltf",
+          "params": {"compareChromium": "1", "model": "LittlestTokyo.glb"},
+          "hash": "b7af6d65de54fc2f8a85e485141a5b23e29caf80cba199f57d33f58508ab0b72",
+          "load": [
+            {"load1": 6.02, "packageC": 96, "core0ThrottleCount": 643441, "acOnline": true},
+            {"load1": 6.17, "packageC": 100, "core0ThrottleCount": 644687, "acOnline": true},
+            {"load1": 7.96, "packageC": 100, "core0ThrottleCount": 646308, "acOnline": true}
+          ],
+          "results": {
+            "page": {"fps": 54.21, "p50": 41.2, "p95": 57.64, "readbackP50": 23.9, "transferP50": 7.09, "cpuPressurePct": 22.18, "gpuBytes": 2042880, "wireBytes": 332113, "residuals": 430, "received": 431, "dropped": 0},
+            "diff": {"fps": 49.14, "p50": 42.13, "p95": 68.88, "readbackP50": 25, "transferP50": 8.93, "cpuPressurePct": 31.39, "gpuBytes": 931331, "wireBytes": 336214, "residuals": 397, "received": 398, "dropped": 0}
+          }
+        },
+        {
+          "scene": "gltf",
+          "params": {"compareChromium": "1", "model": "LittlestTokyo.glb"},
+          "hash": "b7af6d65de54fc2f8a85e485141a5b23e29caf80cba199f57d33f58508ab0b72",
+          "load": [
+            {"load1": 7.96, "packageC": 99, "core0ThrottleCount": 646308, "acOnline": true},
+            {"load1": 9.25, "packageC": 100, "core0ThrottleCount": 648308, "acOnline": true},
+            {"load1": 9.15, "packageC": 100, "core0ThrottleCount": 649891, "acOnline": true}
+          ],
+          "results": {
+            "diff": {"fps": 57.45, "p50": 37.17, "p95": 51.32, "readbackP50": 22.3, "transferP50": 6.24, "cpuPressurePct": 19.79, "gpuBytes": 928329, "wireBytes": 329562, "residuals": 448, "received": 449, "dropped": 0},
+            "page": {"fps": 55.9, "p50": 39.04, "p95": 52.77, "readbackP50": 22.5, "transferP50": 7.51, "cpuPressurePct": 20.27, "gpuBytes": 2042880, "wireBytes": 330841, "residuals": 440, "received": 441, "dropped": 0}
+          }
+        },
+        {
+          "scene": "world",
+          "params": {"compareChromium": "1"},
+          "hash": "8ac6063613c04212f698ce2ab89862867358124dc3b6b882c7e4ff333316c3a6",
+          "load": [
+            {"load1": 8.11, "packageC": 100, "core0ThrottleCount": 653757, "acOnline": true},
+            {"load1": 7.55, "packageC": 100, "core0ThrottleCount": 654913, "acOnline": true},
+            {"load1": 8.28, "packageC": 100, "core0ThrottleCount": 655886, "acOnline": true}
+          ],
+          "results": {
+            "page": {"fps": 82.59, "p50": 29.72, "p95": 38.12, "readbackP50": 16, "transferP50": 5.74, "cpuPressurePct": 17.08, "gpuBytes": 2042880, "wireBytes": 332453, "residuals": 640, "received": 641, "dropped": 0},
+            "diff": {"fps": 71.97, "p50": 32.55, "p95": 42.64, "readbackP50": 18.6, "transferP50": 5.56, "cpuPressurePct": 20.24, "gpuBytes": 2059200, "wireBytes": 341528, "residuals": 565, "received": 566, "dropped": 0}
+          }
+        },
+        {
+          "scene": "world",
+          "params": {"compareChromium": "1"},
+          "hash": "8ac6063613c04212f698ce2ab89862867358124dc3b6b882c7e4ff333316c3a6",
+          "load": [
+            {"load1": 8.28, "packageC": 100, "core0ThrottleCount": 655886, "acOnline": true},
+            {"load1": 8.48, "packageC": 100, "core0ThrottleCount": 657126, "acOnline": true},
+            {"load1": 8.96, "packageC": 100, "core0ThrottleCount": 658705, "acOnline": true}
+          ],
+          "results": {
+            "diff": {"fps": 77.9, "p50": 29.29, "p95": 45.66, "readbackP50": 17, "transferP50": 4.71, "cpuPressurePct": 19.56, "gpuBytes": 2059200, "wireBytes": 339087, "residuals": 587, "received": 588, "dropped": 0},
+            "page": {"fps": 71.35, "p50": 32.78, "p95": 51.22, "readbackP50": 17.4, "transferP50": 6.71, "cpuPressurePct": 25.97, "gpuBytes": 2042880, "wireBytes": 349138, "residuals": 552, "received": 553, "dropped": 0}
+          }
+        }
+      ],
+      "environment": {"date": "2026-12-12T17:24:28.595Z", "commit": "d433d7bfae0c504ee33e16895f28da209d981e71", "dirty": true, "platform": "linux", "kernel": "7.1.8-arch1-3", "arch": "x64", "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz", "logicalCpus": 8, "bun": "1.3.8", "display": "weston-headless-gl"},
+      "durationMs": 6000,
+      "warmupMs": 2000
+    }
+  ],
+  "gl": "ANGLE (Intel, Vulkan 1.4.354 (Intel(R) Iris(R) Xe Graphics (TGL GT2) (0x00009A49)), Intel open-source Mesa driver)",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36",
+  "lockstep": {
+    "method": "Vulkan sink at 1/60 s fixed step, dots, sample-px 1. SHA-256 of concatenated raw fitted frames in order. Compared page full readback with gpuDiff=1 on page and with frameWorker=1 workerPack=1.",
+    "calibration": {"grid": "319x89", "frames": 225, "fullGpuBytes": 227128, "diffGpuBytes": 12459, "sha256": "ceb4793976b36f8e746d085a6fe14998998a0684d12bea782399bba4c6eeb38e"},
+    "gltf": {"grid": "960x266", "frames": 40, "fullGpuBytes": 2042880, "diffGpuBytes": 1022349, "sha256": "272239de3867a68505778a3aeb181f042176f989089711bd1836a9fafc2ae5b8"}
+  }
+}

@@ -100,6 +100,8 @@ export class Session {
   private residualFrames = 0;
   private wireBytes = 0;
   private fullBytes = 0;
+  private gpuBytes = 0;
+  private gpuDiffFrames = 0;
   private busy = false;
   private regridPending = false;
   private clearScreen = true;
@@ -143,6 +145,7 @@ export class Session {
   private inputLatency: number[] = [];
   private received = 0;
   private frameWorker = false;
+  private workerPack = false;
   private pressureStart?: ReturnType<typeof cpuPressure>;
   private cpuPressurePercent?: number | null;
   private dropped = 0;
@@ -204,7 +207,13 @@ export class Session {
     const params = this.o.fastWindow && !this.o.fixedDt && !this.o.sink
       ? { frameWorker: "1", ...this.o.pageParams } : this.o.pageParams;
     this.host = new PageHost(`examples/${this.o.scene}/main.ts`, {
-      onHello: (m) => { this.gl = sanitize(m.gl); this.userAgent = m.userAgent; this.frameWorker = !!m.frameWorker; this.applyConfig(); },
+      onHello: (m) => {
+        this.gl = sanitize(m.gl);
+        this.userAgent = m.userAgent;
+        this.frameWorker = !!m.frameWorker;
+        this.workerPack = !!m.workerPack;
+        this.applyConfig();
+      },
       onFrame: (b) => {
         if (!this.received && (this.o.seconds || this.o.maxFrames)) this.pressureStart = cpuPressure();
         if (waitForFrame && !this.received && !this.quitting) {
@@ -368,13 +377,17 @@ export class Session {
       // Monochrome re-dithers the sub-cells on the host, so it wants the most faithful 2-colour fit.
       glyphMask: glyphMask(this.display.color === "mono" ? "octant" : this.display.glyphs),
       sampleGrid: oc?.sampleGrid,
-      cellDeltas,
+      cellDeltas, adaptiveCredits: this.adaptiveCredits,
       cellResiduals: cellDeltas && process.env.TT_DELTA !== "pairs" && this.decoder.prepareResiduals(this.frame.w * this.frame.h * 4),
     });
     this.grantCredit();
   }
 
   // ------------------------------------------------------------------------------------------ frames
+  private get adaptiveCredits() {
+    return this.o.pageParams?.adaptiveCredits === "1" && !process.env.TT_DEPTH && this.pipelineDepth === 3;
+  }
+
   /** Up to two GPU readbacks plus one worker send. Slow backends and lockstep capture use one credit. */
   private get pipelineDepth() {
     if (this.o.fixedDt) return 1; // never overwrite a lockstep frame
@@ -410,6 +423,8 @@ export class Session {
     this.received++;
     this.wireBytes += buf.byteLength;
     this.fullBytes += FRAME_HEADER_BYTES + h.stride * h.height;
+    this.gpuBytes += h.gpuBytes || h.stride * h.height;
+    if (h.gpuBytes) this.gpuDiffFrames++;
     if (h.delta) this.deltaFrames++;
     if (h.residuals) this.residualFrames++;
     if (h.generation !== this.generation || h.format !== this.frame.format || h.width !== this.frame.w || h.height !== this.frame.h) {
@@ -690,7 +705,9 @@ export class Session {
       display: { color: this.display.color, glyphs: this.display.glyphs, terminal: this.display.terminal, sync: this.display.sync, palette: this.display.paletteSource, reasons: this.display.reasons },
       pacing: { enabled: this.pacer.enabled, level: this.pacer.level, duty: round(this.pacer.duty), bytesPerSec: Math.round(this.pacer.rate), changes: this.paceLog },
       frames: { received: this.received, emitted: this.samples.length, droppedNewestWins: this.dropped, staleGeneration: this.stale },
-      transport: { frameWorker: this.frameWorker, deltaFrames: this.deltaFrames, residualFrames: this.residualFrames,
+      transport: { frameWorker: this.frameWorker, workerPack: this.workerPack, adaptiveCredits: this.adaptiveCredits,
+        deltaFrames: this.deltaFrames, residualFrames: this.residualFrames,
+        gpuDiffFrames: this.gpuDiffFrames, gpuBytesPerFrame: Math.round(this.gpuBytes / Math.max(1, this.received)),
         bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)),
         fullBytesPerFrame: Math.round(this.fullBytes / Math.max(1, this.received)),
         savedPercent: this.fullBytes ? round(100 * (1 - this.wireBytes / this.fullBytes)) : 0 },

@@ -266,7 +266,7 @@ readback, CPU work and waiting for credits. Other GPU work can run during it.
 The host grants capture credits to bound work in flight. Live Fast sessions with
 `onCaptureReady` request a browser worker for every scene. For truecolour octants,
 the worker can send one completed frame while both GPU readback buffers are occupied.
-The page still performs WebAssembly packing. The direct socket uses at most two
+By default the page performs WebAssembly packing. The direct socket uses at most two
 credits and fixed-step recordings use one. If the worker cannot start, the page
 falls back to the direct socket.
 
@@ -285,6 +285,50 @@ This compression applies to the local WebSocket. Use `TT_DELTA=pairs` for the pr
 format or `TT_DELTA=0` for full messages. The report separates `transport.bytesPerFrame`
 (browser messages, mean) from `bytesPerFrame` (terminal writes, percentiles). See
 [replaying a recording](../BENCHMARKS.md#replaying-a-recording) for an exact comparison.
+
+#### Transfer experiments
+
+Use these independent flags on live Fast octants. The defaults keep page packing,
+full readback and immediate use of each of the three credits.
+
+- `--param workerPack=1` lets the page read the PBO directly into a reusable
+  transferable buffer. The worker copies the raw cells into alternating WASM
+  buffers, packs them and calls `WebSocket.send` on the resulting view. It
+  returns the original buffer to the page once the socket has copied the data.
+  On dense cooldown it sends the lease directly. A config change resets the
+  worker's delta base in frame order. The default path instead reads directly
+  into WASM and copies the smaller packed message for transfer to the worker.
+- `--param adaptiveCredits=1` delays spending the next credit when an older
+  readback was still outstanding at capture. The delay tracks how long the
+  last two readbacks overlapped, with a target capped at one third of the
+  observed interval. The fence poll releases the credit early if the queue
+  drains. The limit stays at two PBOs and three host credits. This applies to
+  live Fast truecolour octants with a worker and no `TT_DEPTH` override.
+- `--param gpuDiff=1` compares the current and previous fitted RGBA8 targets
+  on the GPU. Each mask pixel covers 8 × 8 cells. The page reads the mask and
+  a predicted rectangle around recent changes into the same PBO. If any
+  changed tile falls outside it, the slot retains its fitted texture for a
+  second asynchronous read of the entire frame. A stationary image needs
+  only the mask after warm-up. Widely scattered changes can require a full
+  read plus the mask on every frame. This option works with either packer.
+- `--param gpuDiff=auto` uses the same exact comparison and full retry. It
+  can split motion into two rectangles across a gap of at least five empty
+  tile rows or columns if the padded areas together save more than 25%
+  over one rectangle. Each slot keeps its own prediction. For a partial
+  read, one `getBufferSubData` call fetches the mask and both rectangles.
+  If predicted coverage reaches 75% of the grid or three consecutive
+  checks miss, the next 32 captures skip the comparison and read in full.
+  A full read with a mask then tests whether localized motion has returned.
+  The first capture after configuration always reads in full without a mask.
+
+Check `transport.workerPack`, `transport.adaptiveCredits`, `transport.gpuDiffFrames`
+and `transport.deltaFrames` in the session report. `gpuDiffFrames` counts
+frames that actually used a mask, including full probes and retries.
+`transport.gpuBytesPerFrame`
+counts requested pixel bytes including masks and retries, averaged over received
+frames including warm-up. Driver overhead and internal GPU copies are outside
+this count. At size 1 a full read costs 2,042,880 bytes before the 48-byte header.
+See the [measurements](../BENCHMARKS.md#transfer-experiments) for latency and FPS.
 
 ### Fast window
 

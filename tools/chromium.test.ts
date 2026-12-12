@@ -12,7 +12,7 @@ const fast: FastSample = {
   workload: { userAgent, bundleSha256: hash, nativeEncoder: "native", fixedDt: 0, warmupFrames: 2, measuredMs: 1000, fpsCap: 120 },
   frames: { received: 7, emitted: 6, droppedNewestWins: 1, staleGeneration: 0 },
   transport: { frameWorker: true },
-  emittedFps: 3, ms: { frameInterval: { p50: 333, p95: 400 } },
+  emittedFps: 3, ms: { captureToTerminal: { p50: 350, p95: 450 }, frameInterval: { p50: 333, p95: 400 } },
   pacing: { enabled: false }, tolerance: { p99: 0 }, errors: [],
 };
 
@@ -30,11 +30,12 @@ test("paired loss uses Chromium as denominator, counts intervals and retains sig
     dropped: 1, fpsGap: 1, retentionPct: 75, lossPct: 25, nearCap: false });
   expect(a.fast.intervalMs).toBeCloseTo(1000 / 3);
   expect(a.intervalGapMs).toBeCloseTo(1000 / 3 - 250);
-  const b = comparePair({ ...browser, stamps: [0, 500, 1000] }, fast, cfg, hash);
+  const b = comparePair({ ...browser, stamps: [0, 500, 1000] },
+    { ...fast, ms: { ...fast.ms, captureToTerminal: { p50: 300, p95: 370 } } }, cfg, hash);
   expect(b.lossPct).toBe(-50);
   expect(b.retentionPct).toBe(150);
   const summary = summarizePairs([a, b]);
-  expect(summary).toMatchObject({ pairs: 2, dropped: 2, retentionPct: 112.5, lossPct: -12.5, lossRangePct: [-50, 25],
+  expect(summary).toMatchObject({ pairs: 2, captureP50Ms: 325, captureP95Ms: 410, dropped: 2, retentionPct: 112.5, lossPct: -12.5, lossRangePct: [-50, 25],
     intervalGapRangeMs: [b.intervalGapMs, a.intervalGapMs], chromiumIntervalMs: 375 });
   expect(summary.intervalGapMs).toBeCloseTo(1000 / 3 - 375);
   expect(comparePair(browser, { ...fast, workload: { ...fast.workload, fpsCap: 3 } }, cfg, hash).nearCap).toBe(true);
@@ -58,6 +59,17 @@ test("an explicit worker benchmark cannot silently measure the direct fallback",
   const direct = { ...fast, transport: { frameWorker: false } };
   expect(() => checkFast(direct, cfg, hash)).not.toThrow();
   expect(() => checkFast(direct, { ...cfg, params: { frameWorker: "1" } }, hash)).toThrow(/worker/);
+  const auto = { ...cfg, params: { gpuDiff: "auto" } };
+  expect(() => checkFast(fast, auto, hash)).toThrow(/unavailable/);
+  const probed = { ...fast, transport: { ...fast.transport, gpuDiffFrames: 1 } };
+  expect(() => checkFast(probed, auto, hash)).not.toThrow();
+  expect(() => checkFast(probed, { ...cfg, params: { gpuDiff: "1" } }, hash)).toThrow(/unavailable/);
+  for (const key of ["workerPack", "adaptiveCredits", "gpuDiff"]) {
+    const params = { [key]: "1" };
+    expect(() => checkFast(fast, { ...cfg, params }, hash)).toThrow(/unavailable/);
+    const transport = { frameWorker: true, workerPack: true, adaptiveCredits: true, gpuDiffFrames: fast.frames.received };
+    expect(() => checkFast({ ...fast, transport }, { ...cfg, params }, hash)).not.toThrow();
+  }
 });
 
 test("incomplete, stalled, or mismatched Chromium runs cannot produce a score", () => {

@@ -16,6 +16,7 @@ const { values: a } = parseArgs({ options: {
   seconds: { type: "string", default: "12" }, warmup: { type: "string", default: "4" },
   repeat: { type: "string", default: "2" }, angle: { type: "string", default: "vulkan" },
   "font-size": { type: "string", default: "1" }, "max-loss": { type: "string" }, "max-added-ms": { type: "string" },
+  "max-capture-ms": { type: "string" },
   out: { type: "string" }, help: { type: "boolean" },
 } });
 if (a.help) {
@@ -27,6 +28,7 @@ if (a.help) {
   --warmup N         seconds after first ready frame (default 4)
   --repeat N         pairs per scene, order alternates (default 2)
   --max-added-ms MS  optionally fail if any median paired frame interval increase exceeds MS
+  --max-capture-ms MS  fail if median Fast capture-to-terminal p50 exceeds MS
   --max-loss PCT     optionally fail if any median paired FPS loss exceeds PCT
   --out FILE         JSON with every pair (default .logs/chromium-<time>.json)`);
   process.exit(0);
@@ -34,9 +36,13 @@ if (a.help) {
 
 const seconds = Number(a.seconds), warmup = Number(a.warmup), repeat = Number(a.repeat);
 const size = Number(a["font-size"]), angle = a.angle!, limit = Number(a["max-loss"] ?? 100);
-const addedLimit = a["max-added-ms"] === undefined ? undefined : Number(a["max-added-ms"]);
-if (addedLimit !== undefined && (!a["max-added-ms"]?.trim() || !Number.isFinite(addedLimit) || addedLimit < 0))
-  throw new Error("Expected a nonnegative --max-added-ms");
+function budget(key: "max-added-ms" | "max-capture-ms") {
+  const value = a[key];
+  if (value === undefined) return;
+  if (!value.trim() || !Number.isFinite(+value) || +value < 0) throw new Error("Expected a nonnegative --" + key);
+  return +value;
+}
+const addedLimit = budget("max-added-ms"), captureLimit = budget("max-capture-ms");
 const scenes = a.scene ?? (a.html ? ["river"] : ["world", "river"]);
 if (!Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(warmup) || warmup < 0 ||
     !Number.isSafeInteger(repeat) || repeat < 1) throw new Error("Expected positive --seconds and integer --repeat, nonnegative --warmup");
@@ -182,13 +188,19 @@ for (const scene of scenes) {
     runs.push({ order, load, browser, fast, pair });
     save();
     const pressure = fast.workload.cpuPressurePercent;
-    const transport = fast.transport.frameWorker ? "worker" : "direct";
+    const transport = fast.transport.workerPack ? "worker pack + send" : fast.transport.frameWorker ? "worker send" : "direct";
+    const latency = fast.ms.captureToTerminal;
     console.log(`  ${score(pair)}\n  Chromium ${rate(pair.browser.intervalMs, pair.browser.fps)}, Fast ${rate(pair.fast.intervalMs, pair.fast.fps)}, ${transport}, ${pair.dropped} dropped` +
+      `\n  Capture to terminal p50 ${latency.p50} ms, p95 ${latency.p95} ms, ${fast.transport.gpuBytesPerFrame} GPU bytes/frame` +
       (pressure == null ? "" : `, ${pressure}% CPU pressure during Fast`));
   }
   const s = result.summary = summarizePairs(pairs);
   save();
-  console.log(`${scene} medians   ${score(s)}\n  Chromium ${rate(s.chromiumIntervalMs, s.chromiumFps)}, Fast ${rate(s.fastIntervalMs, s.fastFps)}`);
+  console.log(`${scene} medians   ${score(s)}\n  Chromium ${rate(s.chromiumIntervalMs, s.chromiumFps)}, Fast ${rate(s.fastIntervalMs, s.fastFps)}, capture p50 ${s.captureP50Ms} ms, p95 ${s.captureP95Ms} ms`);
+  if (captureLimit !== undefined && s.captureP50Ms > captureLimit) {
+    console.error(`${scene} exceeds the requested ${captureLimit} ms capture-to-terminal p50 budget`);
+    process.exitCode = 1;
+  }
   if (addedLimit !== undefined && s.intervalGapMs > addedLimit) {
     console.error(`${scene} exceeds the requested ${addedLimit} ms/frame budget`);
     process.exitCode = 1;

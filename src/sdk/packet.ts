@@ -70,6 +70,23 @@ export class FramePacket {
     return this.current.subarray(HEADER);
   }
 
+  /** True only while pixels() is cycling between the two attached WASM bases. */
+  get alternating() { return this.size !== 0; }
+
+  /** Worker input already carries a full-frame header. Copy raw pixels once
+   *  into the alternating WASM bases, then send the output view directly.
+   *  During dense cooldown or without SIMD, reuse the incoming lease as-is. */
+  packReadback(frame: Uint8Array<ArrayBuffer>, allowResiduals: boolean) {
+    const pixels = this.pixels(frame.length - HEADER, true, () => frame);
+    if (pixels.buffer === frame.buffer) return frame;
+    pixels.set(frame.subarray(HEADER));
+    const message = this.finish(allowResiduals);
+    if (message.length === frame.length) return frame;
+    message.set(frame.subarray(0, HEADER));
+    message[6] = this.residuals ? 3 : 1;
+    return message;
+  }
+
   /** Complete message storage, with the header still to be written. */
   finish(allowResiduals = false): Uint8Array<ArrayBuffer> {
     this.residuals = false;

@@ -19,6 +19,7 @@
 // Rows stay bottom-up throughout (GL convention): cell row r from the top is output row rows-1-r. Inside a cell,
 // sample row 0 is the TOP row; helpers below hide the flip.
 import * as THREE from "three";
+import { CHANGES_FRAG, type ChangedTiles } from "./changes";
 import { EXTRA_CONSTS, EXTRA_COUNT, EXTRA_MASKS, EXTRA_SAMPLES_X, EXTRA_SAMPLES_Y } from "./glyph-masks";
 
 export const SAMPLES_X = 4;
@@ -524,6 +525,8 @@ export class OctantFitter {
     glyphMask: { value: new Array(GLYPH_MASK_WORDS).fill(0xffff) },
     ...(NX ? { xmask: { value: EXTRA_MASKS }, xconst: { value: EXTRA_CONSTS }, extraPenalty: { value: 1 }, extraBias: { value: 0 }, extraFloor: { value: 0 } } : {}),
   });
+  changeMap: THREE.WebGLRenderTarget | null = null;
+  private compare?: ReturnType<typeof pass>;
   private interleave = pass(INTERLEAVE_FRAG, { fgTex: { value: null }, bgTex: { value: null } });
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
@@ -549,6 +552,7 @@ export class OctantFitter {
       this.sharpen.mat.fragmentShader = sharpenFrag(this.signal, grid, single); this.sharpen.mat.needsUpdate = true;
       this.fit.mat.fragmentShader = fitFrag(this.signal, grid, this.input); this.fit.mat.needsUpdate = true;
     }
+    this.changeMap?.dispose(); this.changeMap = null;
     this.src?.dispose(); this.blocks?.dispose(); this.samples?.dispose(); this.cells?.dispose(); this.targets?.forEach((t) => t.dispose());
     this.src = new THREE.FramebufferTexture(cols * cellW, rows * cellH);
     this.src.minFilter = this.src.magFilter = THREE.NearestFilter;
@@ -593,7 +597,7 @@ export class OctantFitter {
   reset() { this.fresh = true; }
 
   /** Borrow the final display texture for this draw, or copy the canvas when no target is supplied. */
-  run(source: THREE.WebGLRenderTarget | null = null): THREE.WebGLRenderTarget {
+  run(source: THREE.WebGLRenderTarget | null = null, changes?: ChangedTiles): THREE.WebGLRenderTarget {
     const r = this.renderer;
     const copy = this.src!;
     const input = source ? displayTexture(source, copy.image.width, copy.image.height) : copy;
@@ -628,6 +632,14 @@ export class OctantFitter {
       t(label, () => r.render(this.fit.scene, this.camera));
       r.setRenderTarget(out);
       t("interleave", () => r.render(this.interleave.scene, this.camera));
+      if (changes) {
+        const compare = this.compare ??= pass(CHANGES_FRAG, { currentFrame: { value: null }, lastFrame: { value: null } });
+        compare.mat.uniforms.currentFrame.value = out.texture;
+        compare.mat.uniforms.lastFrame.value = prev.texture;
+        this.changeMap ??= new THREE.WebGLRenderTarget(changes.cols, changes.rows, { depthBuffer: false });
+        r.setRenderTarget(this.changeMap);
+        t("changes", () => r.render(compare.scene, this.camera));
+      }
       this.prof?.endFrame();
       this.fresh = false;
       this.flip ^= 1;

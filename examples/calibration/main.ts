@@ -1,7 +1,7 @@
 // Calibration card: colour ramps, primaries, checkerboards, thin lines and aspect/orientation markers.
 // Rendered with NoToneMapping so sRGB values round-trip; a circle must look round and "TOP-LEFT" must be top-left.
 import * as THREE from "three";
-import { runApp } from "../shared/app";
+import { params, runApp } from "../shared/app";
 
 runApp((renderer) => {
   renderer.toneMapping = THREE.NoToneMapping;
@@ -46,6 +46,9 @@ runApp((renderer) => {
   let size = [0, 0];
   const marker = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 0.06), new THREE.MeshBasicMaterial({ color: 0xff3030 }));
   scene.add(marker);
+  // Two distant moving patches with a mostly unchanged area between them.
+  const second = params.get("markers") === "2" ? marker.clone() : null;
+  if (second) scene.add(second);
 
   return {
     scene, camera,
@@ -53,6 +56,7 @@ runApp((renderer) => {
     update(dt) {
       phase += dt * 0.25;
       marker.position.set(0.05 + (phase % 0.9), 0.08, 0.1); // a moving block to check temporal behaviour
+      second?.position.set(1 - marker.position.x, 0.82, 0.1);
       if (!size[0]) return;
     },
   };

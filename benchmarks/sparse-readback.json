@@ -1,0 +1,235 @@
+{
+  "method": "Live Fast truecolour octants, ANGLE Vulkan, 960x266, sample-px 1, zero tolerance, no pacing, 120 FPS cap, page packing with worker send, 3 credits. Fresh browser per trial. Two passes per scene in opposite order. Load samples bracket trials. All trials included.",
+  "metrics": "FPS, frame times and capture-to-terminal p50 and p95 (ms) exclude 2 seconds of warm-up and cover at least 6 seconds. Bytes and counts include warm-up. GPU bytes are the mean pixel payload including masks and full retries. Mask frames include probes and retries.",
+  "modes": {
+    "full": {"gpuDiff": "0"},
+    "box": {"gpuDiff": "1"},
+    "auto": {"gpuDiff": "auto"}
+  },
+  "passes": [
+    {
+      "started": "2026-12-12T17:32:21.577Z",
+      "scene": "calibration",
+      "params": {"compareChromium": "1", "markers": "2", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "dccef344cf8e42eb020d9870c5f40c5642639f94f2c87006db0a0fefb97ec30b",
+      "order": [
+        "full",
+        "box",
+        "auto"
+      ],
+      "load": [
+        {"load1": 4.03, "packageC": 53, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.19, "packageC": 54, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.17, "packageC": 54, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 3.91, "packageC": 54, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "full": {"fps": 106.09, "p50": 16.61, "p95": 21.05, "readbackP50": 11.9, "gpuBytes": 2042880, "maskFrames": 0, "received": 845, "dropped": 0, "cpuPressurePct": 6.3},
+        "box": {"fps": 106.98, "p50": 17.02, "p95": 23.23, "readbackP50": 12.9, "gpuBytes": 995633, "maskFrames": 853, "received": 853, "dropped": 0, "cpuPressurePct": 5.76},
+        "auto": {"fps": 106.98, "p50": 14.68, "p95": 19.52, "readbackP50": 9.8, "gpuBytes": 72072, "maskFrames": 861, "received": 862, "dropped": 0, "cpuPressurePct": 4.8}
+      }
+    },
+    {
+      "started": "2026-12-12T17:32:21.577Z",
+      "scene": "calibration",
+      "params": {"compareChromium": "1", "markers": "2", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "dccef344cf8e42eb020d9870c5f40c5642639f94f2c87006db0a0fefb97ec30b",
+      "order": [
+        "auto",
+        "box",
+        "full"
+      ],
+      "load": [
+        {"load1": 3.91, "packageC": 53, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.84, "packageC": 54, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.39, "packageC": 52, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.2, "packageC": 53, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "auto": {"fps": 107.85, "p50": 12.83, "p95": 17.31, "readbackP50": 9.1, "gpuBytes": 74188, "maskFrames": 865, "received": 866, "dropped": 0, "cpuPressurePct": 4.71},
+        "box": {"fps": 106.85, "p50": 17.06, "p95": 22.06, "readbackP50": 13.4, "gpuBytes": 991261, "maskFrames": 844, "received": 844, "dropped": 0, "cpuPressurePct": 8.13},
+        "full": {"fps": 107.36, "p50": 16.47, "p95": 19.72, "readbackP50": 11.9, "gpuBytes": 2042880, "maskFrames": 0, "received": 865, "dropped": 0, "cpuPressurePct": 3.84}
+      }
+    },
+    {
+      "started": "2026-12-12T17:33:16.092Z",
+      "scene": "calibration",
+      "params": {"compareChromium": "1", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "dccef344cf8e42eb020d9870c5f40c5642639f94f2c87006db0a0fefb97ec30b",
+      "order": [
+        "full",
+        "box",
+        "auto"
+      ],
+      "load": [
+        {"load1": 3.94, "packageC": 52, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 3.63, "packageC": 52, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 3.59, "packageC": 51, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.41, "packageC": 59, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "full": {"fps": 106.78, "p50": 16.41, "p95": 19.23, "readbackP50": 12, "gpuBytes": 2042880, "maskFrames": 0, "received": 854, "dropped": 0, "cpuPressurePct": 4.79},
+        "box": {"fps": 108.26, "p50": 14.63, "p95": 17.85, "readbackP50": 9.8, "gpuBytes": 51602, "maskFrames": 872, "received": 872, "dropped": 0, "cpuPressurePct": 4},
+        "auto": {"fps": 108.84, "p50": 11.64, "p95": 16.86, "readbackP50": 8.7, "gpuBytes": 48688, "maskFrames": 873, "received": 874, "dropped": 0, "cpuPressurePct": 4.22}
+      }
+    },
+    {
+      "started": "2026-12-12T17:33:16.092Z",
+      "scene": "calibration",
+      "params": {"compareChromium": "1", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "dccef344cf8e42eb020d9870c5f40c5642639f94f2c87006db0a0fefb97ec30b",
+      "order": [
+        "auto",
+        "box",
+        "full"
+      ],
+      "load": [
+        {"load1": 4.41, "packageC": 58, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.34, "packageC": 52, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.21, "packageC": 52, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.35, "packageC": 52, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "auto": {"fps": 108.55, "p50": 12.92, "p95": 16.83, "readbackP50": 9.1, "gpuBytes": 48747, "maskFrames": 867, "received": 868, "dropped": 0, "cpuPressurePct": 5.24},
+        "box": {"fps": 107.36, "p50": 14.19, "p95": 19.13, "readbackP50": 9.6, "gpuBytes": 51673, "maskFrames": 867, "received": 867, "dropped": 0, "cpuPressurePct": 4.2},
+        "full": {"fps": 108.1, "p50": 15.99, "p95": 20.19, "readbackP50": 11.4, "gpuBytes": 2042880, "maskFrames": 0, "received": 864, "dropped": 0, "cpuPressurePct": 6.78}
+      }
+    },
+    {
+      "started": "2026-12-12T17:33:16.092Z",
+      "scene": "gltf",
+      "params": {"compareChromium": "1", "model": "LittlestTokyo.glb", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "c3388643e85d63ab4b106f3f101f68bac2bb76cc73a1e49df2dcd27d1ffabccb",
+      "order": [
+        "full",
+        "box",
+        "auto"
+      ],
+      "load": [
+        {"load1": 4.35, "packageC": 52, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 4.46, "packageC": 60, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 5.82, "packageC": 62, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 8.26, "packageC": 62, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "full": {"fps": 59.48, "p50": 37.01, "p95": 54.83, "readbackP50": 20.3, "gpuBytes": 2042880, "maskFrames": 0, "received": 476, "dropped": 0, "cpuPressurePct": 13.19},
+        "box": {"fps": 34.98, "p50": 61.54, "p95": 81.93, "readbackP50": 35.1, "gpuBytes": 926969, "maskFrames": 275, "received": 275, "dropped": 0, "cpuPressurePct": 50.05},
+        "auto": {"fps": 32.06, "p50": 68.51, "p95": 95.39, "readbackP50": 34.8, "gpuBytes": 934891, "maskFrames": 253, "received": 254, "dropped": 0, "cpuPressurePct": 54.2}
+      }
+    },
+    {
+      "started": "2026-12-12T17:33:16.092Z",
+      "scene": "gltf",
+      "params": {"compareChromium": "1", "model": "LittlestTokyo.glb", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "c3388643e85d63ab4b106f3f101f68bac2bb76cc73a1e49df2dcd27d1ffabccb",
+      "order": [
+        "auto",
+        "box",
+        "full"
+      ],
+      "load": [
+        {"load1": 8.26, "packageC": 63, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 9.19, "packageC": 61, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 10.4, "packageC": 64, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 12.03, "packageC": 65, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "auto": {"fps": 32.53, "p50": 67.86, "p95": 93.77, "readbackP50": 37.5, "gpuBytes": 935057, "maskFrames": 254, "received": 255, "dropped": 0, "cpuPressurePct": 48.77},
+        "box": {"fps": 33.75, "p50": 62.84, "p95": 88.23, "readbackP50": 35.8, "gpuBytes": 930474, "maskFrames": 269, "received": 269, "dropped": 0, "cpuPressurePct": 47.29},
+        "full": {"fps": 30.53, "p50": 70, "p95": 103.39, "readbackP50": 38.3, "gpuBytes": 2042880, "maskFrames": 0, "received": 241, "dropped": 0, "cpuPressurePct": 53.9}
+      }
+    },
+    {
+      "started": "2026-12-12T17:33:16.092Z",
+      "scene": "world",
+      "params": {"compareChromium": "1", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "e8968878598a5191967c293c7a039ccb3c0da83360e4bb6044915690141f8e0b",
+      "order": [
+        "full",
+        "box",
+        "auto"
+      ],
+      "load": [
+        {"load1": 12.03, "packageC": 65, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 12.4, "packageC": 65, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 12.63, "packageC": 65, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 11.67, "packageC": 66, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "full": {"fps": 43.97, "p50": 54.83, "p95": 78.94, "readbackP50": 25.6, "gpuBytes": 2042880, "maskFrames": 0, "received": 335, "dropped": 0, "cpuPressurePct": 43.36},
+        "box": {"fps": 41.91, "p50": 56.43, "p95": 80.89, "readbackP50": 27.3, "gpuBytes": 2059200, "maskFrames": 327, "received": 327, "dropped": 0, "cpuPressurePct": 44.1},
+        "auto": {"fps": 71.27, "p50": 30.13, "p95": 64.03, "readbackP50": 15.6, "gpuBytes": 2043708, "maskFrames": 25, "received": 493, "dropped": 0, "cpuPressurePct": 28.67}
+      }
+    },
+    {
+      "started": "2026-12-12T17:33:16.092Z",
+      "scene": "world",
+      "params": {"compareChromium": "1", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "e8968878598a5191967c293c7a039ccb3c0da83360e4bb6044915690141f8e0b",
+      "order": [
+        "auto",
+        "box",
+        "full"
+      ],
+      "load": [
+        {"load1": 11.67, "packageC": 65, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 10.89, "packageC": 66, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 10.18, "packageC": 67, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 9.83, "packageC": 69, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "auto": {"fps": 86.68, "p50": 28.71, "p95": 34.41, "readbackP50": 14.6, "gpuBytes": 2043813, "maskFrames": 38, "received": 665, "dropped": 0, "cpuPressurePct": 9.15},
+        "box": {"fps": 75.16, "p50": 30.66, "p95": 47.71, "readbackP50": 16.4, "gpuBytes": 2059200, "maskFrames": 595, "received": 595, "dropped": 0, "cpuPressurePct": 15.46},
+        "full": {"fps": 79.53, "p50": 30.37, "p95": 41.7, "readbackP50": 15.4, "gpuBytes": 2042880, "maskFrames": 0, "received": 626, "dropped": 0, "cpuPressurePct": 12.98}
+      }
+    },
+    {
+      "started": "2026-12-12T17:36:29.264Z",
+      "scene": "gltf",
+      "params": {"compareChromium": "1", "model": "LittlestTokyo.glb", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "5c78c850684ee5757442e9fd1cd4f352650c2fb646834d24f10fd29d3bfbd40a",
+      "order": [
+        "full",
+        "auto"
+      ],
+      "load": [
+        {"load1": 9.85, "packageC": 72, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 13.66, "packageC": 72, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 14.17, "packageC": 71, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "full": {"fps": 23.96, "p50": 90.54, "p95": 143.72, "readbackP50": 40.9, "gpuBytes": 2042880, "maskFrames": 0, "received": 196, "dropped": 0, "cpuPressurePct": 67.72},
+        "auto": {"fps": 35.88, "p50": 60.72, "p95": 90.08, "readbackP50": 31.9, "gpuBytes": 935310, "maskFrames": 276, "received": 277, "dropped": 0, "cpuPressurePct": 53.95}
+      }
+    },
+    {
+      "started": "2026-12-12T17:36:29.264Z",
+      "scene": "gltf",
+      "params": {"compareChromium": "1", "model": "LittlestTokyo.glb", "frameWorker": "1", "workerPack": "0", "adaptiveCredits": "0"},
+      "bundleSha256": "5c78c850684ee5757442e9fd1cd4f352650c2fb646834d24f10fd29d3bfbd40a",
+      "order": [
+        "auto",
+        "full"
+      ],
+      "load": [
+        {"load1": 14.17, "packageC": 71, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 16.82, "packageC": 68, "core0ThrottleCount": 661778, "acOnline": false},
+        {"load1": 17.89, "packageC": 67, "core0ThrottleCount": 661778, "acOnline": false}
+      ],
+      "results": {
+        "auto": {"fps": 33.59, "p50": 63.95, "p95": 86.6, "readbackP50": 34, "gpuBytes": 934296, "maskFrames": 263, "received": 264, "dropped": 0, "cpuPressurePct": 67.46},
+        "full": {"fps": 41.51, "p50": 51.22, "p95": 78.98, "readbackP50": 27.9, "gpuBytes": 2042880, "maskFrames": 0, "received": 316, "dropped": 0, "cpuPressurePct": 38.63}
+      }
+    }
+  ],
+  "environment": {"date": "2026-12-12T17:32:21.577Z", "commit": "d433d7bfae0c504ee33e16895f28da209d981e71", "dirty": true, "platform": "linux", "kernel": "7.1.8-arch1-3", "arch": "x64", "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz", "logicalCpus": 8, "bun": "1.3.8", "display": "weston-headless-gl"},
+  "gl": "ANGLE (Intel, Vulkan 1.4.354 (Intel(R) Iris(R) Xe Graphics (TGL GT2) (0x00009A49)), Intel open-source Mesa driver)",
+  "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36",
+  "riverReplay": {"method": "Offline River replay at 960x266, single in-flight capture. Computed the 8x8-cell mask on CPU from recorded fitted frames when the adaptive planner requested a probe. All probes issued full plans. Frame indices start at zero.", "frames": 150, "probes": [1, 34, 67, 100, 133], "sha256": "58e2d5491244b0a5d5b53fcd2fcade2ee1e9b4e3fbfabc3692e2eb974c7b6a37"},
+  "exactness": {
+    "method": "SHA-256 of concatenated fitted frames in order. Verified full readback and auto with both page and worker packing using fixed 1/60 s Vulkan sink captures.",
+    "calibration": {"grid": "319x89", "frames": 225, "sha256": "366a408b523389aad8ff58e383b72cd82208a299142618831d6a5b3e68893168", "autoGpuBytes": 22186},
+    "gltf": {"grid": "960x266", "frames": 40, "sha256": "272239de3867a68505778a3aeb181f042176f989089711bd1836a9fafc2ae5b8", "autoGpuBytes": 1021941},
+    "world": {"grid": "321x91", "frames": 70, "sha256": "f6e531f1634f8bdd7040c60ef8e2f07f8802b55b580a88f93410e6661d51b9eb", "autoGpuBytes": 233772}
+  }
+}

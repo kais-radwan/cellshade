@@ -20,9 +20,9 @@ export interface FastSample {
     nativeEncoder: string; fixedDt: number; warmupFrames: number; measuredMs: number; fpsCap: number;
   };
   frames: { received: number; emitted: number; droppedNewestWins: number; staleGeneration: number };
-  transport: { frameWorker: boolean };
+  transport: { frameWorker: boolean; workerPack?: boolean; adaptiveCredits?: boolean; gpuDiffFrames?: number; gpuBytesPerFrame?: number };
   emittedFps: number;
-  ms: { frameInterval: { p50: number; p95: number } };
+  ms: Record<"frameInterval" | "captureToTerminal", { p50: number; p95: number }>;
   pacing: { enabled: boolean };
   tolerance: { p99: number };
   errors: string[];
@@ -45,6 +45,13 @@ export function checkFast(f: FastSample, cfg: BrowserConfig, hash: string) {
   const w = f.workload;
   if (cfg.params.frameWorker === "1" && !f.transport.frameWorker)
     throw new Error("Requested frame worker unavailable in Fast comparison");
+  if (cfg.params.workerPack === "1" && !f.transport.workerPack)
+    throw new Error("Requested worker packing unavailable in Fast comparison");
+  if (cfg.params.adaptiveCredits === "1" && !f.transport.adaptiveCredits)
+    throw new Error("Requested adaptive credits unavailable in Fast comparison");
+  if ((cfg.params.gpuDiff === "1" && f.transport.gpuDiffFrames !== f.frames.received) ||
+      (cfg.params.gpuDiff === "auto" && !f.transport.gpuDiffFrames))
+    throw new Error("Requested GPU change detection unavailable in Fast comparison");
   if (f.sink || f.display.terminal !== "fast" || f.display.color !== "truecolor" || f.display.glyphs !== "octant" ||
       f.pacing.enabled || f.tolerance.p99 !== 0 || w.fixedDt !== 0 || w.nativeEncoder !== "native" ||
       !f.backend.startsWith("octant (") || f.grid !== `${cfg.width / 2}x${cfg.height / 4}` ||
@@ -68,7 +75,7 @@ export function comparePair(b: BrowserSample, f: FastSample, cfg: BrowserConfig,
   const ms = f.workload.measuredMs;
   // Session rounds emittedFps for display. Use the measured span for paired statistics.
   const fast = { frames, ms, fps: 1000 * (frames - 1) / ms, intervalMs: ms / (frames - 1),
-    p50: f.ms.frameInterval.p50, p95: f.ms.frameInterval.p95 };
+    p50: f.ms.frameInterval.p50, p95: f.ms.frameInterval.p95, captureMs: f.ms.captureToTerminal };
   // Preserve signed results, including runs where Fast was faster.
   const retentionPct = 100 * (fast.fps / browser.fps);
   return { browser, fast, dropped: f.frames.droppedNewestWins, nearCap: fast.fps >= 0.95 * f.workload.fpsCap,
@@ -82,6 +89,8 @@ export function summarizePairs(pairs: ReturnType<typeof comparePair>[]) {
   return {
     intervalGapMs: median(gaps), intervalGapRangeMs: [Math.min(...gaps), Math.max(...gaps)],
     retentionPct: median(pairs.map(p => p.retentionPct)),
+    captureP50Ms: median(pairs.map(p => p.fast.captureMs.p50)),
+    captureP95Ms: median(pairs.map(p => p.fast.captureMs.p95)),
     chromiumIntervalMs: median(pairs.map(p => p.browser.intervalMs)), fastIntervalMs: median(pairs.map(p => p.fast.intervalMs)),
     pairs: pairs.length, chromiumFps: median(pairs.map(p => p.browser.fps)), fastFps: median(pairs.map(p => p.fast.fps)),
     fpsGap: median(pairs.map(p => p.fpsGap)), lossPct: median(loss), lossRangePct: [Math.min(...loss), Math.max(...loss)],
