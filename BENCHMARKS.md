@@ -250,6 +250,10 @@ bun run bench:streams --baseline "$base" --out .logs/streams.json "$clip"
 
 ## Live River octants
 
+The [bundled game](examples/river/index.html) matches the `htmlSha256` in the
+[reference runs](benchmarks/river-octants.json). If you supply a different build with
+`--html PATH`, compare `workload.htmlSha256` before comparing results.
+
 To check the current size 1.5 build on a 1920×1080 display, look for a 640×177 grid.
 The HUD counts writes in the last second. The report averages the rate after warm-up.
 `ms.frameInterval` describes spacing between writes. `ms.unpack` separates browser
@@ -315,7 +319,7 @@ bun tools/encoder_check.ts --compare .eval/dumps/river-960x266 --tol 0 --fast
 
 ## River encoder comparison
 
-The game runs in Chromium from `../3d-scene/index.html`. Both encoders receive the same recorded
+The game runs in Chromium from `examples/river/index.html`. Both encoders receive the same recorded
 frames. This isolates the conversion from game pixels to text. Rasterminal's model loader and 3D
 renderer do not run the game. The adapter calls the pinned [Framebuffer implementation](https://github.com/PavolUlicny/rasterminal/blob/dba6d470bf6dc5830ea7ce91cd8d7bc5ff76d223/src/terminal/framebuffer.cpp)
 with `GraphicsBackend::Blocks` and `ColorMode::TrueColor`. There is no graphics protocol negotiation.

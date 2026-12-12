@@ -7,7 +7,7 @@ Every terminal mode is text-only, with no Sixel, Kitty graphics or image extensi
 ![A boat heads towards an arched bridge between flowering trees at sunset, rendered in Cellshade's Fast terminal](docs/river.png)
 
 *The Fast terminal drew this sunset with 255,360 characters (960 × 266 cells).
-[River](#river) is a separate game. The [courtyard demo](#quick-start) ships with Cellshade.*
+Run the bundled [River game](#river) with `bun run river`.*
 
 ## Quick start
 
@@ -18,11 +18,17 @@ available. A C compiler enables the native encoder. The regular terminal also ha
 git clone https://github.com/kais-radwan/cellshade.git
 cd cellshade
 bun install --frozen-lockfile
-bun run demo
+bun run river
 ```
 
-Hold `w` to walk towards the fountain. Watch the edge of the spinning knot while you press
-`b` to switch between octants and half-blocks.
+River builds the terrain and compiles shaders at startup. On a busy machine this can take
+over a minute. The boat starts moving automatically. Press `q` to quit.
+See [River](#river) for the sunset settings from the cover.
+
+### Courtyard
+
+Run `bun run demo` for a lighter scene. Hold `w` to walk towards the fountain. Watch the edge
+of the spinning knot while you press `b` to switch between octants and half-blocks.
 
 | Courtyard controls | Action |
 |---|---|
@@ -65,6 +71,7 @@ the nearest pixel, so sizes `1` and `1.2` give the same grid. Check the status l
 
 | Scene | How to run it |
 |---|---|
+| [River](#river) | `bun run river` to take the boat downriver |
 | [Courtyard at dusk](docs/courtyard.png) | `bun run demo` to walk around, or `bun run demo --autopilot` for a camera tour |
 | Calibration card | `bun run demo --scene calibration` to check colour, orientation and aspect ratio |
 | glTF viewer | Put a model in `.eval/assets/` and run `bun run demo --scene gltf --param model=your-model.glb` |
@@ -76,17 +83,19 @@ are separate downloads.
 
 ### River
 
-The cover shows the `3d-scene` game running through the [River adapter](examples/river/main.ts).
-If you have the single-file game build at `../3d-scene/index.html`, try the sunset lighting
-from the screenshot.
+`bun run river` is shorthand for `bun run demo --scene river`. The [game](examples/river/index.html)
+includes its textures and Three.js in one HTML file. No separate build or asset download is needed.
+For the sunset lighting and cell size in the screenshot, use the [Fast terminal](#fast-terminal).
 
 ```sh
-bun run demo --scene river --term fast --angle vulkan --font-size 1 --param hour=17.8
+bun run river --term fast --angle vulkan --font-size 1 --param hour=17.8
 ```
 
-Use `--html PATH` for another build of this game. The boat moves automatically once the terrain
-and shaders load. Press `i` to hide the status line. For your own Three.js scene, see
-[adding a scene](docs/rendering.md#adding-a-scene).
+Use WASD or the arrow keys to steer, drag to look around and scroll to zoom. Press `i` to
+hide the status line. For a lighter workload, try `--font-size 1.5` or `--font-size 2` in Fast.
+
+Use `--html PATH` to try another build of the same game with the [River adapter](examples/river/main.ts).
+For your own Three.js scene, see [adding a scene](docs/rendering.md#adding-a-scene).
 
 ## How the picture becomes text
 

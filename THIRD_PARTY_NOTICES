@@ -6,9 +6,40 @@ Cellshade uses the following projects.
   (downloaded at runtime into ~/.cache/aniterm) were trained on CC-BY footage (Sol Levante, Blender
   Studio Open Movies) per its README. Weight and font redistribution terms must be reviewed before
   any packaged release.
-- three.js (https://threejs.org), MIT License, Copyright (c) 2010-2026 three.js authors.
+- Three.js (https://threejs.org) is installed by Bun for the example scenes.
+  The River build includes its own copy of Three.js 0.186.1. The MIT license
+  for both copies is reproduced below.
 
 The bundled courtyard and calibration scenes are generated in code. The glTF
-viewer and turntable load models supplied by the user. The River screenshot
-in docs/ shows the separate 3d-scene game. Its build and source assets are
-not included in this repository.
+viewer and turntable load models supplied by the user.
+
+River (examples/river/index.html) is the standalone build of 3d-scene. It
+embeds textures derived from Poly Haven assets under CC0. The source sets
+are ganges_river_pebbles, brown_mud_02, leafy_grass, forest_ground_04,
+aerial_rocks_02, mossy_rock, rock_boulder_dry, japanese_stone_wall,
+sakura_bark, japanese_cedar_bark, pine_bark and hinoki_planks.
+https://polyhaven.com/license
+
+Three.js
+
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

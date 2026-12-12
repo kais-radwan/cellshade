@@ -10,6 +10,7 @@
   "scripts": {
     "cellshade": "bun src/cli.ts",
     "demo": "bun src/cli.ts demo",
+    "river": "bun src/cli.ts demo --scene river",
     "doctor": "bun src/cli.ts doctor",
     "bench": "bun src/cli.ts bench",
     "bench:streams": "bun tools/compare-streams.ts",

@@ -64,12 +64,12 @@ From a checkout, run "bun run cellshade" followed by the command and options.
 Examples
   cellshade demo --term fast --font-size 1.5 --angle vulkan
   cellshade demo --scene gltf --param model=LittlestTokyo.glb --autopilot
-  cellshade demo --scene river --html ../3d-scene/index.html --param hour=17.8
+  cellshade demo --scene river --param hour=17.8
   cellshade bench --backend octant --frames 180 --sink
 
 Scenes and timing
   --scene NAME        Defaults to the courtyard (world). Models go in .eval/assets/.
-  --html PATH         Single-file 3d-scene build for River
+  --html PATH         Override the bundled River game with another 3d-scene build
   --param KEY=VALUE   Scene parameter, repeatable
   --autopilot         Scripted camera (automatic in bench)
   --fps N             Frame cap, default 60

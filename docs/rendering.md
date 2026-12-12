@@ -94,7 +94,9 @@ If your app already owns its render loop, use [`createTerminalBridge`](../src/sd
 Apply `width`, `height` and `displayAspect` in `onConfig`, handle `onInput`, then call
 `capture()` immediately after your final draw. Check `canCapture()` before expensive work.
 The [River adapter](../examples/river/main.ts) is an example for a game with its own camera
-and post-processing. Its `--html` option expects the specific `3d-scene` interface.
+and post-processing. River demos, benchmarks and captures use the bundled
+[`examples/river/index.html`](../examples/river/index.html). Use `--html PATH` to override
+it with another single-file build that exposes the same `3d-scene` interface.
 
 ## Renderers
 
@@ -131,7 +133,7 @@ Worker glyph tiers are `blocks`, `sextants`, `octants` and `full`. Fast supports
 
 ### Comparing River renderers
 
-These commands require the [separate River game](../README.md#river) and the
+These commands use the [bundled River game](../README.md#river) and require the
 [comparison build tools](../BENCHMARKS.md#3d-to-ansi). Both runs use a single game instance
 and the same Fast window. The adapter only enables Rasterminal's Unicode half-block output.
 

@@ -1,0 +1,2 @@
+# Preserve the standalone build byte for byte and omit its minified JS from diffs.
+examples/river/index.html -text -diff linguist-generated=true

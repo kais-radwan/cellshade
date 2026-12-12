@@ -72,6 +72,14 @@ test("switching during a terminal write keeps each backend's frames and resoluti
   }
 });
 
+test("River defaults to the self-contained game in this checkout", () => {
+  const file = riverPath();
+  expect(file).toBe(path.resolve(import.meta.dir, "../examples/river/index.html"));
+  const { html } = riverPage(file);
+  expect(html.indexOf('<script src="/app.js"></script>')).toBe(html.indexOf("<script"));
+  expect(html.includes("data:image/jpeg;base64,")).toBe(true);
+});
+
 test("the river adapter injects before the game's script and leaves the original file intact", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "river-html-"));
   try {

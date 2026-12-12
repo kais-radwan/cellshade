@@ -4,9 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 export function riverPath(file?: string) {
-  const resolved = file === undefined ? path.resolve(import.meta.dir, "../../3d-scene/index.html") : path.resolve(file);
+  const resolved = file === undefined ? path.resolve(import.meta.dir, "../examples/river/index.html") : path.resolve(file);
   if (!/\.html?$/i.test(resolved) || !fs.statSync(resolved, { throwIfNoEntry: false })?.isFile())
-    throw new Error("Expected the built 3d-scene HTML file at " + resolved + ". Set --html PATH to select a different build.");
+    throw new Error("Expected a River HTML build at " + resolved + ". Use --html PATH to select another build.");
   return resolved;
 }
 
