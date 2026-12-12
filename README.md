@@ -9,7 +9,7 @@ Bun host, converted to glyphs, and written to the terminal as UTF-8 + 24-bit ANS
 Three.js app (own loop) ─► SDK capture: PBO readPixels + fence ─► loopback WebSocket (binary, token, credits)
   ─► Bun host: newest-frame slot ─► backend ─► ordered single writer ─► terminal (?2026 synchronized)
                                     ├ octant      (GPU glyph fit in the page, default; host only diff-encodes)
-                                    ├ half-block  (TypeScript, CPU)
+                                    ├ half-block  (native CPU encoder with TypeScript fallback)
                                     ├ glyph-fit   (Aniterm exact Oklab solver, Python worker)
                                     └ aniterm     (Aniterm GlyphNet v3.2, Python worker)
 terminal keys/mouse (kitty protocol, SGR-pixel mouse, focus) ─► host ─► JSON input events ─► app
@@ -48,6 +48,33 @@ For manual control, omit `--autopilot`. Drag or use A/D to orbit and W/S to zoom
 depth range to the model as you zoom. This reduces flicker where nearby surfaces overlap in large scenes
 such as Littlest Tokyo. The calibration card runs without model files using `--scene calibration`.
 
+### River game
+
+`--scene river` loads the single-file game build at `../3d-scene/index.html`. Use `--html PATH` for
+another build of this game. The adapter serves a copy in memory and uses the game's Three.js,
+camera and post-processing. The boat moves automatically. Allow time for terrain and shaders to load.
+
+```bash
+bun src/cli.ts demo --scene river --angle vulkan --term fast --font-size 2
+```
+
+To see how much detail each glyph can carry at a fixed **terminal grid**, use the first demo below.
+To compare the two **half-block encoders** at a fixed resolution, use the second. Both run the game
+in the same browser pipeline and send only UTF-8 and ANSI to the same terminal.
+
+```bash
+scripts/setup-bench.sh blocks   # one-time build of Rasterminal's Unicode encoder
+bun src/cli.ts demo --scene river --angle vulkan --term fast --font-size 2 --backend rasterminal,octant
+bun src/cli.ts demo --scene river --angle vulkan --term fast --font-size 2 --backend rasterminal,half-block --ss 1
+```
+
+Press **b** to switch. The status bar is amber for Rasterminal, violet for our octants and teal
+for our half-blocks. It shows the active backend, emitted FPS, grid, game resolution and write time.
+Press **q** to see separate timings for each run. At 480×133 cells, half-blocks use a 480×266
+game frame. Octants sample 960×532 and fit two colors to each 2×4 pattern. The two half-block
+encoders should look identical for matching inputs. For a repeatable measurement using the exact
+same game frames, see [River encoder comparison](BENCHMARKS.md#river-encoder-comparison).
+
 ### Exact colour and the fast terminal
 
 The default is **`--pace off --tolerance 0`**. In truecolor mode, the encoder preserves the visible RGB values
@@ -80,6 +107,26 @@ before deciding which to present. A resize or backend change starts with a full 
 incompressible data and browsers without WebAssembly SIMD use the full message format. The terminal
 still gets only UTF-8 and ANSI. The included WebAssembly module is built from `src/sdk/pack.c`.
 Set `TT_DELTA=0` to compare full messages, and check `transport.bytesPerFrame` in the benchmark report.
+
+### Comparing renderers and terminals
+
+See [BENCHMARKS.md](BENCHMARKS.md) for the measured results, protocol checks, dependencies,
+VM replay and the distinction between frames encoded, accepted by a terminal and displayed.
+The tests use Unicode text and ANSI colour throughout. The turntable uses truecolour half-blocks
+so the renderers have the same output resolution. The terminal test replays matching octant bytes.
+
+```bash
+scripts/setup-bench.sh                       # optional, builds Rasterminal and ratatui-3d locally
+bun run bench:3d --ratatui                   # generated knot, no downloaded model needed
+bun run bench:3d --grid 940x260 --repeat 10  # needs .eval/assets/LittlestTokyo.glb
+bun run bench:3d --grid 320x80 --octant     # adds our 2×4 mode as a separate reference
+bun run bench:terminals --terms ghostty,kitty,foot,fast --grid 160x40
+bun tools/termbench.ts --term current --motion --grid 80x24 --repeat 5
+```
+
+Use `--term` with `ghostty`, `alacritty`, `kitty`, `foot`, `wezterm`, `xfce4-terminal`, `xterm` or
+`fast` for a fresh demo window. In `bench`, `--frames 180` waits for assets and advances the
+camera by 1/60 s per emitted frame. Use `--seconds 10` for the usual real-time simulation.
 
 ### Replaying motion
 

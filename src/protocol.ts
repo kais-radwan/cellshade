@@ -119,6 +119,7 @@ export type PageToHost =
 
 export type TerminalInputEvent =
   | { type: "key"; code: string; down: boolean; repeat?: boolean; synthetic?: boolean }
+  | { type: "drag"; down: boolean }
   | { type: "look"; dx: number; dy: number }
   | { type: "wheel"; delta: number }
   | { type: "blur" }

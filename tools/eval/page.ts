@@ -65,8 +65,9 @@ try {
       renderer.readRenderTargetPixels(target, 0, 0, seq.cols * 2, seq.rows, out);
       await fetch(`/result/${seq.name}/${i}`, { method: "POST", body: out });
     }
+    const samplesMs = [...fitMs];
     fitMs.sort((a, b) => a - b);
-    await fetch(`/fit-time/${seq.name}`, { method: "POST", body: JSON.stringify({ p50: fitMs[fitMs.length >> 1], max: fitMs.at(-1) }) });
+    await fetch(`/fit-time/${seq.name}`, { method: "POST", body: JSON.stringify({ p50: (fitMs[(fitMs.length - 1) >> 1] + fitMs[fitMs.length >> 1]) / 2, max: fitMs.at(-1), samplesMs }) });
     fitter.reset();
   }
   await fetch("/done", { method: "POST", body: "ok" });

@@ -135,6 +135,7 @@ export class FastTerminal {
       }
       if (type === 5) this.h.onInput({ type: "look", dx: key / 8, dy: down / 8 });
       if (type === 6) this.h.onInput({ type: "wheel", delta: -key });
+      if (type === 7) this.h.onInput({ type: "drag", down: !!key });
     }
   }
 

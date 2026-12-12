@@ -8,7 +8,10 @@
   "scripts": {
     "demo": "bun src/cli.ts demo",
     "doctor": "bun src/cli.ts doctor",
-    "bench": "bun src/cli.ts bench"
+    "bench": "bun src/cli.ts bench",
+    "bench:terminals": "bun tools/terminal-matrix.ts",
+    "bench:3d": "bun tools/compare-3d.ts",
+    "bench:blocks": "bun tools/compare-blocks.ts"
   },
   "dependencies": {
     "three": "^0.187.0"

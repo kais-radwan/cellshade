@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import { glyphMask, uiColor } from "./backends/cells";
 import { HalfBlockBackend } from "./backends/halfblock";
+import { nativeStatus } from "./backends/native";
 import { CaptureBackend } from "./backends/capture";
 import { OctantBackend, type Sampling } from "./backends/octant";
 import type { Backend, GridSpec } from "./backends/types";
@@ -15,11 +16,12 @@ import { Pacer } from "./pacing";
 import type { FastTerminal, FastWindowOptions } from "./fast/window";
 import { sanitize, TerminalSession, type HostKey, type TerminalHandlers } from "./terminal";
 
-export type BackendName = "octant" | "half-block" | "glyph-fit" | "aniterm" | "capture";
+export type BackendName = "octant" | "half-block" | "glyph-fit" | "aniterm" | "capture" | "rasterminal";
 
 export interface SessionOptions {
   backends: BackendName[]; // first is active; `b` cycles
   scene: string;
+  htmlFile?: string; // single-file 3d-scene build, used only by the river adapter
   fps: number;
   grid?: { cols: number; rows: number };
   maxCols?: number;
@@ -50,6 +52,10 @@ export interface SessionOptions {
 }
 
 interface Pending { buf: Uint8Array; h: FrameHeader; recvAt: number }
+interface View {
+  backend: string; grid: string; capture: string; frame: string;
+  cellPx: { w: number; h: number } | null;
+}
 
 const enc = new TextEncoder();
 const SYNC_BEGIN = enc.encode("\x1b[?2026h");
@@ -63,6 +69,7 @@ function pct(xs: number[], p: number) {
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
 }
+const dist = (xs: number[]) => ({ p50: round(pct(xs, 50)), p95: round(pct(xs, 95)), p99: round(pct(xs, 99)) });
 
 export class Session {
   private term: TerminalSession | FastTerminal | null = null;
@@ -97,6 +104,7 @@ export class Session {
   private inputTimes = new Map<number, number>();
   private errors: string[] = [];
   private startedAt = 0;
+  private gameLoadMs?: number;
   private lastConvertMs = Infinity;
   private credits: number[] = []; // send times of outstanding credits, in delivery order
   private writeEma = 0;
@@ -111,8 +119,9 @@ export class Session {
   private hudSgr = "\x1b[38;2;200;200;205m\x1b[48;2;24;24;28m";
 
   // stats
+  private view!: View;
   private emitTimes: number[] = [];
-  private samples: { at: number; page: number; readback: number; transfer: number; queue: number; backend: number; ipc: number; write: number; total: number; bytes: number; tol: number }[] = [];
+  private samples: { view: View; at: number; page: number; readback: number; transfer: number; queue: number; backend: number; ipc: number; write: number; total: number; bytes: number; tol: number }[] = [];
   private appliedTol = -1;
   private inputLatency: number[] = [];
   private received = 0;
@@ -145,7 +154,7 @@ export class Session {
     if (!this.o.sink) {
       const handlers: TerminalHandlers = {
         onInput: (e) => this.forwardInput(e),
-        onHostKey: (k) => this.hostKey(k),
+        onHostKey: (k) => { void this.hostKey(k).catch(e => this.fatal(String(e))); },
         onResize: () => this.scheduleRegrid(),
         onCellSize: () => this.scheduleRegrid(),
       };
@@ -154,16 +163,45 @@ export class Session {
         ? new (await import("./fast/window")).FastTerminal(handlers, this.o.fastWindow, overrides)
         : new TerminalSession(handlers, overrides);
     }
+    let hudTimer: ReturnType<typeof setInterval> | undefined, timeout: ReturnType<typeof setTimeout> | undefined;
+    const startTiming = () => {
+      clearTimeout(timeout);
+      this.startedAt = now();
+      if (this.o.seconds) timeout = setTimeout(() => this.quit(), this.o.seconds * 1000 + 3000);
+      else if (this.o.maxFrames) {
+        // A missing asset or a dead browser must not silently stall a benchmark matrix.
+        const check = () => {
+          if (now() - (this.samples.at(-1)?.at ?? this.startedAt) > 60_000) this.fatal("no frame received for 60 seconds");
+          else timeout = setTimeout(check, 5000);
+        };
+        timeout = setTimeout(check, 60_000);
+      }
+    };
+    const launch = now();
     this.host = new PageHost(`examples/${this.o.scene}/main.ts`, {
       onHello: (m) => { this.gl = sanitize(m.gl); this.applyConfig(); },
-      onFrame: (b) => this.onFrame(b),
+      onFrame: (b) => {
+        if (this.o.htmlFile && !this.received && !this.quitting) {
+          // Terrain generation and shader compilation can take longer than
+          // the whole benchmark. Time a full run from the first game frame.
+          this.gameLoadMs = now() - launch;
+          startTiming();
+        }
+        this.onFrame(b);
+      },
       onClose: () => { if (!this.quitting) this.fatal("page disconnected"); },
-      onError: (m) => this.errors.push(sanitize(m)),
-    }, `${this.o.logDir}/chromium.log`, this.o.pageParams);
+      onError: (m) => this.o.maxFrames || this.o.htmlFile ? this.fatal(sanitize(m)) : this.errors.push(sanitize(m)),
+    }, `${this.o.logDir}/chromium.log`, this.o.pageParams, this.o.htmlFile);
 
-    let hudTimer: ReturnType<typeof setInterval> | undefined, timeout: ReturnType<typeof setTimeout> | undefined;
     try {
-      await this.host.start();
+      if (this.o.maxFrames || this.o.htmlFile) {
+        // A bundler stall occurs before the first-frame watchdog can start.
+        const deadline = new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("page bundle timed out after 60 seconds")), 60_000);
+        });
+        await Promise.race([this.host.start(process.env.TT_BENCH_BUNDLE), deadline]);
+        clearTimeout(timeout);
+      } else await this.host.start();
       this.host.launchBrowser(this.o.angle);
       this.backend = await this.getBackend(this.o.backends[0]);
       if (this.term) {
@@ -171,8 +209,11 @@ export class Session {
         this.applyDisplay(this.term.display);
       } else this.applyDisplay(this.display);
       await this.applyRegrid();
-      this.startedAt = now();
-      if (this.o.seconds) timeout = setTimeout(() => this.quit(), this.o.seconds! * 1000 + 3000);
+      if (!this.o.htmlFile) startTiming();
+      else if (!this.received) {
+        timeout = setTimeout(() => this.fatal("No river frame after 120 seconds. Check .logs/chromium.log and .logs/page.log."), 120_000);
+        if (this.term) await this.term.write(enc.encode(`\x1b[2J\x1b[${this.term.rows};1HLoading river terrain and shaders...  q quit`));
+      }
       hudTimer = setInterval(() => this.refreshHud(), 250);
       await this.finished;
     } finally {
@@ -207,9 +248,12 @@ export class Session {
   private async getBackend(name: BackendName): Promise<Backend> {
     let b = this.backends.get(name);
     if (b) return b;
-    b = name === "capture" ? new CaptureBackend(this.o.capture!.outDir, this.o.capture!.raster, { scene: this.o.scene, params: this.o.pageParams ?? {}, fixedDt: this.o.fixedDt })
+    b = name === "capture" ? new CaptureBackend(this.o.capture!.outDir, this.o.capture!.raster, {
+        scene: this.o.scene, params: this.o.pageParams ?? {}, fixedDt: this.o.fixedDt, htmlSha256: this.host.htmlSha256,
+      })
       : name === "octant" ? new OctantBackend(this.o.samplePx, this.o.tolerance, this.o.simplicity, this.o.hysteresis, this.o.sampling)
       : name === "half-block" ? new HalfBlockBackend(this.o.ss, this.o.tolerance)
+      : name === "rasterminal" ? new (await import("./backends/rasterminal")).RasterminalBackend()
       : new WorkerBackend({ backend: name, glyphs: this.o.glyphs, tolerance: this.o.tolerance, threads: this.o.threads, logFile: `${this.o.logDir}/worker-${name}.log` });
     await b.init();
     b.setDisplay?.(this.effectiveDisplay());
@@ -236,7 +280,9 @@ export class Session {
       cols = Math.min(cols, Math.max(16, Math.round(cols * this.paceScale)));
       rows = Math.min(rows, Math.max(6, Math.round(rows * this.paceScale)));
     }
-    this.grid = { cols, rows, top: Math.floor((availRows - rows) / 2), left: Math.floor((availCols - cols) / 2) };
+    // Rasterminal addresses from (1,1). Keep both sides of a live A/B in place.
+    this.grid = this.o.backends.includes("rasterminal") ? { cols, rows, top: 0, left: 0 }
+      : { cols, rows, top: Math.floor((availRows - rows) / 2), left: Math.floor((availCols - cols) / 2) };
     const r = this.backend.cellRaster({ cols, rows });
     this.capture = { w: cols * r.w, h: rows * r.h };
     this.frame = this.pageMode === "octant"
@@ -267,6 +313,14 @@ export class Session {
     this.credits.length = 0; // the page drops its credits on the new config
     this.writeEma = this.creditLatencyMs = 0;
     await this.backend.reset(this.grid);
+    // Keep each continuous run separate. The last backend name must never
+    // end up attached to FPS samples collected in a different mode.
+    this.view = {
+      backend: this.backend.description, grid: `${this.grid.cols}x${this.grid.rows}`,
+      capture: `${this.capture.w}x${this.capture.h}`, frame: `${this.frame.w}x${this.frame.h}`,
+      cellPx: this.term?.caps.cellPx ?? null,
+    };
+    this.emitTimes.length = 0;
     this.clearScreen = true;
     this.applyConfig();
   }
@@ -344,6 +398,15 @@ export class Session {
     this.busy = true;
     try {
       while (!this.quitting) {
+        // A key can arrive while a slow tty is still consuming the previous
+        // frame. Finish that write and its measurements before switching.
+        const requested = this.o.backends[this.backendIdx];
+        if (requested !== this.backend.name) {
+          const next = await this.getBackend(requested);
+          if (this.quitting || requested !== this.o.backends[this.backendIdx]) continue;
+          this.backend = next;
+          this.regridPending = true;
+        }
         if (this.regridPending) { await this.applyRegrid(); continue; }
         const p = this.slot;
         if (!p) break;
@@ -403,11 +466,11 @@ export class Session {
     const backendMs = out.renderMs + out.encodeMs;
     this.lastConvertMs = t1 - t0;
     this.samples.push({
-      at: t2, page: p.h.renderMs, readback: p.h.readbackMs,
+      view: this.view, at: t2, page: p.h.renderMs, readback: p.h.readbackMs,
       transfer: p.recvAt - (p.h.captureTime + p.h.readbackMs), queue: t0 - p.recvAt,
       backend: backendMs, ipc: t1 - t0 - backendMs, write: t2 - t1, total: t2 - p.h.captureTime, bytes, tol,
     });
-    if (this.samples.length > 20000) this.samples.splice(0, 10000);
+    if (!this.o.maxFrames && this.samples.length > 20000) this.samples.splice(0, 10000);
     for (const [seq, t] of this.inputTimes) {
       if (seq <= p.h.inputSeq) { this.inputLatency.push(t2 - t); this.inputTimes.delete(seq); }
     }
@@ -440,13 +503,23 @@ export class Session {
   }
 
   private hudLine(): string {
-    const s = this.samples.slice(-30);
-    const avg = (k: keyof (typeof s)[0]) => s.length ? s.reduce((a, x) => a + x[k], 0) / s.length : 0;
-    const name = this.backend.name;
+    const s = this.samples.slice(-30).filter(x => x.view === this.view);
+    const avg = (k: "backend" | "write" | "total" | "bytes") => s.length ? s.reduce((a, x) => a + x[k], 0) / s.length : 0;
+    const compare = this.o.backends.includes("rasterminal");
+    const name = compare
+      ? this.backend.name === "rasterminal" ? "Rasterminal half-block" : `three-terminal ${this.backend.name}`
+      : this.backend.name;
+    const display = this.effectiveDisplay();
+    const tier = this.backend.name === "half-block" || this.backend.name === "rasterminal"
+      ? display.color : describeCaps(display);
     const parts = [
-      ` ${name}`, describeCaps(this.effectiveDisplay()), `${this.grid.cols}x${this.grid.rows}`, `${this.rollingFps()} fps`,
-      `conv ${avg("backend").toFixed(1)}ms`, `cap→term ${avg("total").toFixed(0)}ms`, `${(avg("bytes") / 1024).toFixed(0)}KB/f`,
-      this.pacer.describe(), this.paused ? "PAUSED" : "", `WASD move · drag/arrows look · b backend · p pause · q quit`,
+      ` ${name}`, `${this.rollingFps()} fps`, `${this.view.grid} cells`, `${this.view.capture} px`,
+      `conv ${avg("backend").toFixed(1)}ms`, `write ${avg("write").toFixed(1)}ms`,
+      `cap→term ${avg("total").toFixed(0)}ms`, `${(avg("bytes") / 1024).toFixed(0)}KB/f`, tier,
+      this.paused ? "PAUSED" : "", compare ? "" : this.pacer.describe(),
+      compare ? (this.o.backends.length > 1 ? "b switch · i HUD · p pause · q quit" : "i HUD · p pause · q quit") : this.o.htmlFile
+        ? "WASD/arrows steer · drag look · wheel zoom · Space time · v VHS · b backend · p pause · q quit"
+        : "WASD move · drag/arrows look · b backend · p pause · q quit",
     ].filter(Boolean);
     return parts.join("  │  ");
   }
@@ -459,7 +532,15 @@ export class Session {
     line = line.slice(0, this.term.cols).padEnd(this.term.cols);
     if (line === this.hudText) return null;
     this.hudText = line;
-    return enc.encode(`\x1b[0m\x1b[${this.term.rows};1H${this.hudSgr}${line}\x1b[0m`);
+    // The two exact half-block encoders look identical. Give each a visible
+    // status stripe even when the terminal's tiny font is hard to read.
+    let style = this.hudSgr;
+    if (this.o.backends.includes("rasterminal")) {
+      const bg = this.backend.name === "rasterminal" ? "255;191;92"
+        : this.backend.name === "half-block" ? "90;228;207" : "181;173;255";
+      style = `\x1b[38;2;18;21;26;48;2;${bg}m`;
+    }
+    return enc.encode(`\x1b[0m\x1b[${this.term.rows};1H${style}${line}\x1b[0m`);
   }
 
   private refreshHud() {
@@ -479,7 +560,7 @@ export class Session {
   private async hostKey(k: HostKey) {
     if (k === "quit") return this.quit();
     if (k === "toggle-hud") {
-      this.hudOn = !this.hudOn; this.clearScreen = true; this.backend.reset(this.grid); return;
+      this.hudOn = !this.hudOn; this.clearScreen = true; await this.backend.reset(this.grid); return;
     }
     if (k === "repaint") { this.clearScreen = true; await this.backend.reset(this.grid); return; }
     if (k === "pause") {
@@ -491,10 +572,6 @@ export class Session {
     if (k === "cycle-backend") {
       if (this.o.backends.length < 2) return;
       this.backendIdx = (this.backendIdx + 1) % this.o.backends.length;
-      const name = this.o.backends[this.backendIdx];
-      this.hudText = "";
-      this.backend = await this.getBackend(name);
-      this.regridPending = true;
       this.kick();
     }
   }
@@ -511,20 +588,13 @@ export class Session {
     this.quit();
   }
 
-  private summary() {
-    const s = this.samples.slice(Math.min(30, Math.floor(this.samples.length / 5))); // drop warm-up
-    const col = (k: keyof (typeof s)[0]) => s.map((x) => x[k]);
-    const dist = (xs: number[]) => ({ p50: round(pct(xs, 50)), p95: round(pct(xs, 95)), p99: round(pct(xs, 99)) });
+  private timing(samples: typeof this.samples) {
+    const warmupFrames = Math.min(30, Math.floor(samples.length / 5));
+    const s = samples.slice(warmupFrames);
+    const col = (k: Exclude<keyof (typeof s)[0], "view">) => s.map((x) => x[k]);
     const span = s.length > 1 ? (s.at(-1)!.at - s[0].at) / 1000 : 0;
     return {
-      backend: this.backend?.description, grid: this.grid && `${this.grid.cols}x${this.grid.rows}`,
-      capture: `${this.capture.w}x${this.capture.h}`, frame: `${this.frame.w}x${this.frame.h}`, gl: this.gl, sink: this.o.sink,
-      terminal: this.term ? { ...this.term.caps, size: `${this.term.cols}x${this.term.rows}`, probeMs: round(this.term.probeMs) } : null,
-      display: { color: this.display.color, glyphs: this.display.glyphs, terminal: this.display.terminal, sync: this.display.sync, palette: this.display.paletteSource, reasons: this.display.reasons },
-      pacing: { enabled: this.pacer.enabled, level: this.pacer.level, duty: round(this.pacer.duty), bytesPerSec: Math.round(this.pacer.rate), changes: this.paceLog },
-      frames: { received: this.received, emitted: this.samples.length, droppedNewestWins: this.dropped, staleGeneration: this.stale },
-      transport: { deltaFrames: this.deltaFrames, bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)) },
-      emittedFps: round(span > 0 ? (s.length - 1) / span : 0),
+      warmupFrames, emittedFps: round(span > 0 ? (s.length - 1) / span : 0),
       ms: {
         pageRender: dist(col("page")), readback: dist(col("readback")), transfer: dist(col("transfer")),
         queue: dist(col("queue")), backend: dist(col("backend")), ipc: dist(col("ipc")), write: dist(col("write")),
@@ -532,6 +602,38 @@ export class Session {
       },
       bytesPerFrame: dist(col("bytes")),
       tolerance: dist(col("tol")),
+    };
+  }
+
+  private summary() {
+    const first = this.samples[0];
+    const { warmupFrames, ...timing } = this.timing(this.samples);
+    const runs: (View & { frames: number } & ReturnType<Session["timing"]>)[] = [];
+    for (let start = 0; start < this.samples.length;) {
+      const view = this.samples[start].view;
+      let end = start + 1;
+      while (this.samples[end]?.view === view) end++;
+      if (start || end < this.samples.length)
+        runs.push({ ...view, frames: end - start, ...this.timing(this.samples.slice(start, end)) });
+      start = end;
+    }
+    const view = first?.view ?? this.view;
+    const common = (key: "backend" | "grid" | "frame" | "capture") =>
+      runs.some(run => run[key] !== view[key]) ? "mixed" : view[key];
+    return {
+      workload: { scene: this.o.scene, params: this.o.pageParams, fixedDt: this.o.fixedDt ?? 0, fpsCap: this.o.fps,
+        htmlSha256: this.host.htmlSha256, firstGameFrameMs: this.gameLoadMs === undefined ? undefined : round(this.gameLoadMs),
+        warmupFrames, nativeEncoder: nativeStatus,
+        // First page update to final output, including warm-up and any waiting between frames.
+        allFramesMs: first ? round(this.samples.at(-1)!.at - first.at + first.page + first.total) : null },
+      backend: common("backend"), grid: common("grid"), capture: common("capture"), frame: common("frame"),
+      runs: runs.length ? runs : undefined, gl: this.gl, sink: this.o.sink,
+      terminal: this.term ? { ...this.term.caps, size: `${this.term.cols}x${this.term.rows}`, probeMs: round(this.term.probeMs) } : null,
+      display: { color: this.display.color, glyphs: this.display.glyphs, terminal: this.display.terminal, sync: this.display.sync, palette: this.display.paletteSource, reasons: this.display.reasons },
+      pacing: { enabled: this.pacer.enabled, level: this.pacer.level, duty: round(this.pacer.duty), bytesPerSec: Math.round(this.pacer.rate), changes: this.paceLog },
+      frames: { received: this.received, emitted: this.samples.length, droppedNewestWins: this.dropped, staleGeneration: this.stale },
+      transport: { deltaFrames: this.deltaFrames, bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)) },
+      ...timing,
       inputToWriteProxyMs: this.inputLatency.length ? { n: this.inputLatency.length, ...dist(this.inputLatency) } : null,
       resizeRecoveryMs: this.resizeRecoveries.map(round),
       errors: this.errors.slice(0, 10),

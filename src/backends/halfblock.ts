@@ -1,7 +1,9 @@
 // `half-block` backend: each cell shows two vertically stacked pixels as U+2580 (fg = top, bg = bottom).
 // Deterministic, CPU-only, no weights. Includes its own diff encoder so it can serve as the fallback path.
 import type { DisplayCaps } from "../caps";
+import { MAX_FRAME_PIXELS } from "../protocol";
 import { CellEncoder } from "./cells";
+import { nativeEncoder } from "./native";
 import type { Backend, BackendOutput, GridSpec } from "./types";
 
 const enc = new TextEncoder();
@@ -10,6 +12,7 @@ const UPPER_HALF = [0xe2, 0x96, 0x80]; // ▀
 
 export class HalfBlockBackend implements Backend {
   readonly name = "half-block";
+  useNative = true;
   /** Supersampling factor per output pixel (2 = each half-cell averages a 2x2 block of rendered pixels). */
   constructor(private ss = 2, private tolerance = 0) {}
 
@@ -31,19 +34,32 @@ export class HalfBlockBackend implements Backend {
 
   async init() {}
   async reset(grid: GridSpec) {
-    this.grid = grid;
-    this.tiered?.reset(grid);
+    const { rows, cols, top, left } = grid;
+    if (![rows, cols, top, left, this.ss].every(Number.isSafeInteger) || rows < 1 || cols < 1 || top < 0 || left < 0 ||
+      top + rows > 65535 || left + cols > 65535 || this.ss < 1 || rows * cols * 2 * this.ss ** 2 > MAX_FRAME_PIXELS)
+      throw new Error("invalid half-block grid or supersampling factor");
+    this.grid = { ...grid };
+    this.tiered?.reset(this.grid);
     this.shown = new Uint8Array(grid.rows * grid.cols * 6);
     this.valid = false;
-    this.out = new Uint8Array(grid.rows * grid.cols * 55); // CUP + two 24-bit SGRs + ▀
+    this.out = new Uint8Array(rows * cols * 55 + 4); // CUP + two 24-bit SGRs + ▀, padded native stores
   }
   async dispose() {}
 
   async render(pixels: Uint8Array, width: number, height: number): Promise<BackendOutput> {
     const g = this.grid!;
+    if (width !== g.cols * this.ss || height !== g.rows * this.ss * 2 || pixels.length !== width * height * 4)
+      throw new Error("half-block frame does not match grid");
     const t0 = performance.now();
     const ss = this.ss, inv = 1 / (ss * ss), stride = width * 4;
     const shown = this.shown!, out = this.out, tol = this.tolerance;
+    const nat = !this.tiered && this.useNative ? nativeEncoder() : null;
+    if (nat) {
+      const size = nat.encode_halves(pixels, shown, this.valid ? 1 : 0, g.rows, g.cols, g.top + 1, g.left + 1,
+        ss, Math.max(0, Math.min(255, Math.floor(tol))), out);
+      this.valid = true;
+      return { ansi: out.subarray(0, size), renderMs: performance.now() - t0, encodeMs: 0 };
+    }
     let o = 0, curR = -1, curC = -1;
     let fg = -1, bg = -1; // packed current SGR colours in the stream (-1 = unknown)
     const put = (b: Uint8Array) => { out.set(b, o); o += b.length; };

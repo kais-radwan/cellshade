@@ -1,0 +1,729 @@
+{
+  "kind": "Three-terminal text-only benchmark. Timed runs on one Linux laptop. Values are not screen refresh rates.",
+  "host": {
+    "date": "2026-12-12T00:53:41.358Z",
+    "commit": "60fc2c1ab2be38048d6895ee72272e83774a85e3",
+    "dirty": true,
+    "platform": "linux",
+    "kernel": "7.1.8-arch1-3",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
+    "logicalCpus": 8,
+    "bun": "1.3.8",
+    "display": "unspecified",
+    "gl": "ANGLE (Intel, Vulkan 1.4.354 (Intel(R) Iris(R) Xe Graphics (TGL GT2) (0x00009A49)), Intel open-source Mesa driver)",
+    "mesa": "26.1.8",
+    "chromium": "151.0.7922.173",
+    "three": "0.187.0",
+    "weston": "15.0.1",
+    "cpuThreads": 8
+  },
+  "sources": {
+    "rasterminal": "dba6d470bf6dc5830ea7ce91cd8d7bc5ff76d223",
+    "ratatui-3d": "0.1.0",
+    "xRenderEngine": "7f17b093162ed329fc9cf9c0d9d635a7211689d2",
+    "@three-ws/tty-3d": "0.1.0",
+    "aniterm": "35819ce6b094ddb929b8c58523724a2cc617d94f",
+    "chafa": "1.18.3"
+  },
+  "sha256": {
+    "LittlestTokyo.glb": "8375c2aa6808e28ad1cb9c0d43e1513f57ffd7865244bf66bbbd5bb0e907e06d",
+    "benchmark-knot.glb": "e593e91fd89775515f083588298320855c843fac18db8fd3232a29f9946846e3",
+    "knot-xre.bin": "b71b6263a613f410d194fd91489789223d4dde7ddcecc1ce5f6bd0fea8c9b241",
+    "rasterminal": "9f9bd93119421d7802dd2ef7045858f29f3372ede79ebefefe35bdd64efa0979",
+    "xre-adapter": "6662eea0f00ca598f638e3430fb327f77f0816c38f9a0862fc0dc408b2d128e3",
+    "ratatui-3d-adapter": "508950c609e6b039ff8c47ead90fd389d7a281b8447c126a72f745320fc95fd3"
+  },
+  "turntable": {
+    "measurement": "Milliseconds for 300 frames including warmup, no terminal. FPS = 300000 / median(ms). Each trial rotates launch order.",
+    "frames": 300,
+    "graphics": [
+      "--graphics",
+      "blocks",
+      "--bench-graphics",
+      "blocks",
+      "--color",
+      "truecolor"
+    ],
+    "datasets": {
+      "tokyo-320x80": {
+        "utc": "2026-12-12T00:52:57.549Z",
+        "model": "LittlestTokyo.glb",
+        "grid": "320x80",
+        "raster": "320x160",
+        "runs": {
+          "three": {
+            "ms": [1732.2, 2236.57, 1922.48, 1802.26, 1993.04, 1957.19, 2434.8, 2313.84, 2427.73, 2210.7],
+            "fps": 142.7,
+            "backendP50Ms": [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.14, 0.1, 0.1, 0.11],
+            "medianBytesPerFrameP50": 88102.0
+          },
+          "rasterminal": {
+            "ms": [697, 728, 798, 1004, 1686, 990, 1116, 1186, 1032, 1225],
+            "fps": 294.7
+          }
+        }
+      },
+      "tokyo-940x260": {
+        "utc": "2026-12-12T00:53:41.358Z",
+        "model": "LittlestTokyo.glb",
+        "grid": "940x260",
+        "raster": "940x520",
+        "runs": {
+          "three": {
+            "ms": [3381.69, 3009.89, 3060.64, 3758.29, 3348.27, 3284.27, 2906.82, 2834.24, 3088.45, 3214.24],
+            "fps": 95.2,
+            "backendP50Ms": [0.86, 0.82, 0.82, 0.93, 0.84, 0.84, 0.82, 0.81, 0.83, 0.84],
+            "medianBytesPerFrameP50": 846834.0
+          },
+          "rasterminal": {
+            "ms": [3214, 3646, 2693, 3238, 3020, 3244, 3211, 3358, 2801, 3195],
+            "fps": 93.4
+          }
+        }
+      },
+      "native-fixed-940x260": {
+        "utc": "2026-12-12T00:55:57.818Z",
+        "model": "LittlestTokyo.glb",
+        "grid": "940x260",
+        "raster": "940x520",
+        "runs": {
+          "three": {
+            "ms": [3051.72, 3230.52, 3709.79, 3135.45, 2988.89, 2962.03],
+            "fps": 97.0,
+            "backendP50Ms": [0.83, 0.83, 0.92, 0.83, 0.83, 0.83],
+            "medianBytesPerFrameP50": 846834.0
+          },
+          "rasterminal": {
+            "ms": [3736, 2851, 3064, 2876, 2860, 2431],
+            "fps": 104.6
+          },
+          "three-js": {
+            "ms": [7184.73, 6375.36, 6268.81, 6659.96, 6255.85, 6752.84],
+            "fps": 46.0,
+            "backendP50Ms": [11.85, 11.83, 11.75, 11.77, 11.91, 11.74],
+            "medianBytesPerFrameP50": 846834.0
+          }
+        }
+      },
+      "tokyo-modes-320x80": {
+        "utc": "2026-12-12T01:14:15.935Z",
+        "model": "LittlestTokyo.glb",
+        "grid": "320x80",
+        "raster": "320x160",
+        "runs": {
+          "three": {
+            "ms": [2141.41, 1987.78, 1929.98, 2005.82, 1977.23, 1994.6, 1690.48, 3389.24],
+            "fps": 150.7,
+            "backendP50Ms": [0.12, 0.1, 0.1, 0.13, 0.13, 0.13, 0.1, 0.18],
+            "medianBytesPerFrameP50": 88102.0
+          },
+          "rasterminal": {
+            "ms": [1042, 1096, 984, 1066, 1159, 1212, 785, 1460],
+            "fps": 277.5
+          },
+          "three-js": {
+            "ms": [2455.27, 2610.62, 2191.59, 2279.98, 2518.07, 2387.16, 2675.75, 3870.97],
+            "fps": 120.6,
+            "backendP50Ms": [1.32, 1.35, 1.17, 1.43, 1.31, 1.35, 1.62, 2.71],
+            "medianBytesPerFrameP50": 88102.0
+          },
+          "three-octant": {
+            "ms": [2508.56, 2673.65, 2339.68, 2424.08, 2378.59, 2463.86, 2362.5, 2530.7],
+            "fps": 122.8,
+            "backendP50Ms": [0.1, 0.09, 0.08, 0.09, 0.1, 0.1, 0.1, 0.1],
+            "medianBytesPerFrameP50": 85525.0
+          }
+        },
+        "three-octant-reference-raster": "640x320"
+      },
+      "tokyo-modes-940x260": {
+        "utc": "2026-12-12T01:25:46.484Z",
+        "model": "LittlestTokyo.glb",
+        "grid": "940x260",
+        "raster": "940x520",
+        "runs": {
+          "three": {
+            "ms": [3029.22, 3305.3, 2775.17, 3497.54, 2837.07, 2890.9, 2865.04, 3714.18],
+            "fps": 101.3,
+            "backendP50Ms": [0.83, 0.85, 0.81, 0.91, 0.82, 0.82, 0.83, 1.03],
+            "medianBytesPerFrameP50": 846834.0
+          },
+          "rasterminal": {
+            "ms": [3171, 2740, 2574, 2414, 2519, 2509, 2823, 3363],
+            "fps": 112.9
+          },
+          "three-js": {
+            "ms": [6123.44, 6018.85, 7127.63, 6184.77, 6156.6, 6200.43, 5958.55, 6274.39],
+            "fps": 48.6,
+            "backendP50Ms": [11.34, 11.12, 12.01, 11.34, 11.42, 11.48, 11.18, 11.74],
+            "medianBytesPerFrameP50": 846834.0
+          },
+          "three-octant": {
+            "ms": [4121.15, 4129.1, 4582.14, 4881.63, 4046.24, 4383.13, 4319.31, 4620.1],
+            "fps": 68.9,
+            "backendP50Ms": [0.67, 0.68, 0.78, 0.91, 0.69, 0.67, 0.67, 0.77],
+            "medianBytesPerFrameP50": 759318.0
+          }
+        },
+        "browserBundleSha256": "569b19c9084aa18c5d938861033d77c09931cb0dde001f26d10172931c72dc45",
+        "three-octant-reference-raster": "1880x1040",
+        "instrumentation": {
+          "start": {
+            "load1": 5.24,
+            "packageC": 85,
+            "core0ThrottleCount": 221188
+          },
+          "end": {
+            "load1": 4.65,
+            "packageC": 99,
+            "core0ThrottleCount": 226030
+          }
+        }
+      },
+      "knot-four-320x80": {
+        "utc": "2026-12-12T01:18:01.793Z",
+        "model": "benchmark-knot.glb",
+        "grid": "320x80",
+        "raster": "320x160",
+        "runs": {
+          "three": {
+            "ms": [851.26, 778.23, 765.11, 741.13, 742, 844.49, 2096.44, 1737.49],
+            "fps": 369.7,
+            "backendP50Ms": [0.08, 0.07, 0.07, 0.07, 0.07, 0.08, 0.13, 0.13],
+            "medianBytesPerFrameP50": 3067.0
+          },
+          "rasterminal": {
+            "ms": [89, 88, 81, 84, 90, 91, 156, 139],
+            "fps": 3352.0
+          },
+          "ratatui": {
+            "ms": [682.251085, 697.776774, 680.063228, 678.198976, 689.8869629999999, 720.443048, 695.950883, 1137.544566],
+            "fps": 433.0
+          },
+          "xre": {
+            "ms": [669.799149, 671.183696, 647.982328, 676.157232, 735.222093, 738.227181, 984.967339, 1309.647047],
+            "fps": 425.1
+          }
+        },
+        "instrumentation": {
+          "start": {
+            "load1": 6.2,
+            "packageC": 85,
+            "core0ThrottleCount": 201132
+          },
+          "end": {
+            "load1": 6.85,
+            "packageC": 100,
+            "core0ThrottleCount": 202443
+          }
+        }
+      },
+      "knot-four-940x260": {
+        "utc": "2026-12-12T01:18:29.582Z",
+        "model": "benchmark-knot.glb",
+        "grid": "940x260",
+        "raster": "940x520",
+        "runs": {
+          "three": {
+            "ms": [4188.71, 2104.3, 2254.09, 2025.35, 2136.75, 2001.27, 2078.07, 2210.28],
+            "fps": 141.5,
+            "backendP50Ms": [1.17, 0.63, 0.64, 0.62, 0.62, 0.62, 0.63, 0.63],
+            "medianBytesPerFrameP50": 21120.0
+          },
+          "rasterminal": {
+            "ms": [660, 396, 372, 380, 368, 356, 382, 370],
+            "fps": 797.9
+          },
+          "ratatui": {
+            "ms": [6121.356653000001, 4586.284111, 4756.072773, 4625.107118, 4650.93842, 4535.234239, 4596.318394, 4592.30837],
+            "fps": 65.1
+          },
+          "xre": {
+            "ms": [1772.673907, 1828.490823, 1728.7399580000001, 1846.792868, 1859.4174959999998, 1734.3444369999997, 1740.234131, 1808.04094],
+            "fps": 167.6
+          }
+        },
+        "instrumentation": {
+          "start": {
+            "load1": 6.85,
+            "packageC": 98,
+            "core0ThrottleCount": 202444
+          },
+          "end": {
+            "load1": 4.67,
+            "packageC": 97,
+            "core0ThrottleCount": 205439
+          }
+        }
+      }
+    },
+    "verifiedRasterminalBlockReports": 58
+  },
+  "separate45degree": [
+    {
+      "engine": "@three-ws/tty-3d 0.1.0",
+      "node": "v22.23.0",
+      "grid": "320x80",
+      "frames": 300,
+      "repeat": 3,
+      "modelSha256": "e593e91fd89775515f083588298320855c843fac18db8fd3232a29f9946846e3",
+      "fov": 45,
+      "mode": "truecolor blocks",
+      "fps": 91.91878167978896,
+      "runs": [
+        {
+          "ms": 3263.75083,
+          "bytes": 57689381,
+          "firstFrameSha256": "bdf8640875a31e717feebc0a81c8989b5a2bb8a0316c1c87539cdc69c4d98081"
+        },
+        {
+          "ms": 3142.820338,
+          "bytes": 57689381,
+          "firstFrameSha256": "bdf8640875a31e717feebc0a81c8989b5a2bb8a0316c1c87539cdc69c4d98081"
+        },
+        {
+          "ms": 3472.4984360000008,
+          "bytes": 57689381,
+          "firstFrameSha256": "bdf8640875a31e717feebc0a81c8989b5a2bb8a0316c1c87539cdc69c4d98081"
+        }
+      ]
+    },
+    {
+      "engine": "@three-ws/tty-3d 0.1.0",
+      "node": "v22.23.0",
+      "grid": "940x260",
+      "frames": 300,
+      "repeat": 3,
+      "modelSha256": "e593e91fd89775515f083588298320855c843fac18db8fd3232a29f9946846e3",
+      "fov": 45,
+      "mode": "truecolor blocks",
+      "fps": 11.965100805148893,
+      "runs": [
+        {
+          "ms": 24850.087558,
+          "bytes": 516847269,
+          "firstFrameSha256": "9ec621c1355e476b08ba20a1453008a7975d80685316f2fd744767b09c08c8f1"
+        },
+        {
+          "ms": 25486.348686999998,
+          "bytes": 516847269,
+          "firstFrameSha256": "9ec621c1355e476b08ba20a1453008a7975d80685316f2fd744767b09c08c8f1"
+        },
+        {
+          "ms": 25072.918722999995,
+          "bytes": 516847269,
+          "firstFrameSha256": "9ec621c1355e476b08ba20a1453008a7975d80685316f2fd744767b09c08c8f1"
+        }
+      ]
+    }
+  ],
+  "ptyChecks": [
+    {
+      "model": "LittlestTokyo.glb",
+      "term": "xterm-kitty",
+      "halfBlocks": 8897,
+      "colorCodes": 16643,
+      "graphicsControls": 0
+    },
+    {
+      "model": "LittlestTokyo.glb",
+      "term": "foot",
+      "halfBlocks": 8896,
+      "colorCodes": 16636,
+      "graphicsControls": 0
+    },
+    {
+      "model": "benchmark-knot.glb",
+      "term": "xterm-kitty",
+      "halfBlocks": 4492,
+      "colorCodes": 10658,
+      "graphicsControls": 0
+    },
+    {
+      "model": "benchmark-knot.glb",
+      "term": "foot",
+      "halfBlocks": 4491,
+      "colorCodes": 10656,
+      "graphicsControls": 0
+    }
+  ],
+  "interactiveTokyo": {
+    "half-block": {
+      "raw_bytes": 7024290,
+      "sync_brackets": 344,
+      "halfblock_chars": 187674,
+      "octant_chars": 0,
+      "sgr": {
+        "sgr_truecolor": 354431,
+        "sgr_256": 0,
+        "sgr_16": 0,
+        "sgr_bold": 0
+      },
+      "exited": true,
+      "restored_alt_screen": true,
+      "restored_cursor": true,
+      "popped_kitty_keyboard": true,
+      "forbidden_graphics": false
+    },
+    "octant": {
+      "raw_bytes": 6298054,
+      "sync_brackets": 346,
+      "halfblock_chars": 52619,
+      "octant_chars": 103014,
+      "sgr": {
+        "sgr_truecolor": 327015,
+        "sgr_256": 0,
+        "sgr_16": 0,
+        "sgr_bold": 0
+      },
+      "exited": true,
+      "restored_alt_screen": true,
+      "restored_cursor": true,
+      "popped_kitty_keyboard": true,
+      "forbidden_graphics": false
+    }
+  },
+  "terminals": {
+    "matrix-final": {
+      "utc": "2026-12-12T00:58:32.672Z",
+      "grid": "320x80",
+      "glyphs": "octant",
+      "fontSize": 3,
+      "frames": 60,
+      "streamSha256": {
+        "walk": "8aec864b8da843decf292a52d2d9794529fd6c9aa3b42c7b70f183a22d20551e",
+        "turn": "14c16cc86fd4f523d6666b8c2050b35fc2710fd98da5864e6298db613c03928f"
+      },
+      "runs": {
+        "ghostty": {
+          "version": "Ghostty 1.3.1-arch2",
+          "fence": "DA1",
+          "cellPx": "2x5",
+          "matched": 256,
+          "halves": 2,
+          "walkMs": [5.39077, 5.52846, 5.69272, 5.78221, 5.61009],
+          "turnMs": [6.92943, 6.69952, 6.88566, 6.75131, 6.59469]
+        },
+        "alacritty": {
+          "version": "alacritty 0.17.0 (94e7c887)",
+          "fence": "DA1",
+          "cellPx": "2x7",
+          "matched": 28,
+          "halves": 2,
+          "walkMs": [2.15311, 1.96579, 2.0403, 2.00143, 1.95316],
+          "turnMs": [2.47347, 2.5103, 2.49748, 2.53031, 2.72528]
+        },
+        "kitty": {
+          "version": "kitty 0.51.1 created by Kovid Goyal",
+          "fence": "DA1",
+          "cellPx": "3x8",
+          "matched": 255,
+          "halves": 2,
+          "walkMs": [2.10614, 2.07756, 2.22863, 2.07281, 2.0658],
+          "turnMs": [2.64344, 2.58958, 2.6924, 2.63291, 2.84471]
+        },
+        "foot": {
+          "version": "foot version: 1.28.0 (Sep 08 2026, branch 'makepkg') +pgo +ime +graphemes +toplevel-tag +blur -assertions",
+          "fence": "DA1",
+          "cellPx": "2x7",
+          "matched": 252,
+          "halves": 2,
+          "walkMs": [1.43692, 1.38348, 1.3365, 1.38961, 1.41983],
+          "turnMs": [2.01711, 1.93173, 1.78822, 1.76492, 1.75916]
+        },
+        "wezterm": {
+          "version": "wezterm 20260716-195552-76b606ec",
+          "fence": "DA1",
+          "cellPx": "2x6",
+          "matched": 256,
+          "halves": 2,
+          "walkMs": [30.23356, 18.54463, 17.00823, 18.2147, 24.44915],
+          "turnMs": [60.05809, 89.81776, 94.05849, 92.67435, 95.39604]
+        },
+        "xfce4-terminal": {
+          "version": "xfce4-terminal 1.2.0 (Xfce 4.20)",
+          "fence": "DA1",
+          "cellPx": "2x7",
+          "matched": 252,
+          "halves": 2,
+          "walkMs": [4.14394, 3.68908, 3.6079, 3.99331, 3.99498],
+          "turnMs": [4.58993, 4.64973, 4.28089, 4.83556, 4.66237]
+        },
+        "xterm": {
+          "version": "XTerm(411)",
+          "fence": "DA1",
+          "cellPx": "4x7",
+          "matched": 1,
+          "halves": 0,
+          "walkMs": [66.89386, 70.04531, 69.9067, 75.96243, 71.46145],
+          "turnMs": [70.85706, 72.70049, 70.36043, 70.52569, 72.44172]
+        },
+        "fast": {
+          "version": null,
+          "fence": "glFinish",
+          "cellPx": "6x12",
+          "matched": 256,
+          "halves": 2,
+          "walkMs": [0.65235, 0.42726, 0.39948, 0.44558, 0.44616],
+          "turnMs": [0.50053, 0.59172, 0.49389, 0.54808, 0.45964]
+        }
+      }
+    },
+    "matrix-halfblock-320x80": {
+      "utc": "2026-12-12T00:22:09.004Z",
+      "grid": "320x80",
+      "glyphs": "halfblock",
+      "fontSize": 3,
+      "frames": 60,
+      "streamSha256": {
+        "walk": "6cac8238bb22ff2b733a47e87c862ed38156556b1ab90dbe0da433220e9bd7a4",
+        "turn": "8ca2da629584d5e13abc2f37918fc017831e934c392d62b058d9d0cb22fb9264"
+      },
+      "runs": {
+        "ghostty": {
+          "version": "Ghostty 1.3.1-arch2",
+          "fence": "DA1",
+          "walkMs": [4.88343, 4.73499, 4.55102, 4.47226, 4.57523],
+          "turnMs": [5.74876, 5.70038, 5.65076, 5.86833, 5.90692]
+        },
+        "alacritty": {
+          "version": "alacritty 0.17.0 (94e7c887)",
+          "fence": "DA1",
+          "walkMs": [1.73335, 1.69985, 1.83295, 1.68148, 1.72119],
+          "turnMs": [2.167, 2.18319, 2.16674, 2.11666, 2.13305]
+        },
+        "kitty": {
+          "version": "kitty 0.51.1 created by Kovid Goyal",
+          "fence": "DA1",
+          "walkMs": [1.86232, 2.04633, 2.23382, 2.28111, 1.9069],
+          "turnMs": [2.06537, 2.08326, 2.08326, 2.1333, 2.11659]
+        },
+        "foot": {
+          "version": "foot version: 1.28.0 (Sep 08 2026, branch 'makepkg') +pgo +ime +graphemes +toplevel-tag +blur -assertions",
+          "fence": "DA1",
+          "walkMs": [1.18326, 1.0501, 1.12329, 1.12407, 1.13819],
+          "turnMs": [1.34117, 1.34168, 1.37056, 1.33542, 1.38889]
+        },
+        "wezterm": {
+          "version": "wezterm 20260716-195552-76b606ec",
+          "fence": "DA1",
+          "walkMs": [12.21642, 12.31702, 11.983, 12.18518, 11.83328],
+          "turnMs": [14.98359, 18.01667, 20.04732, 19.16641, 18.28311]
+        },
+        "xfce4-terminal": {
+          "version": "xfce4-terminal 1.2.0 (Xfce 4.20)",
+          "fence": "DA1",
+          "walkMs": [3.1168, 3.03334, 3.15005, 3.04963, 3.2287],
+          "turnMs": [3.75002, 3.73327, 3.59997, 3.56677, 3.56661]
+        },
+        "xterm": {
+          "version": "XTerm(411)",
+          "fence": "DA1",
+          "walkMs": [57.30091, 59.71688, 67.29901, 58.9312, 59.81878],
+          "turnMs": [50.81669, 52.31679, 52.25003, 55.09996, 50.89995]
+        },
+        "fast": {
+          "version": null,
+          "fence": "glFinish",
+          "walkMs": [0.65115, 0.40663, 0.46715, 0.44025, 0.46665],
+          "turnMs": [0.53984, 0.49903, 0.54826, 0.55964, 0.52344]
+        }
+      }
+    },
+    "matrix-regular-font": {
+      "utc": "2026-12-12T01:01:13.138Z",
+      "grid": "80x24",
+      "glyphs": "octant",
+      "fontSize": 8,
+      "frames": 60,
+      "streamSha256": {
+        "walk": "ab399ce5d37131e4e2361e9b26841c7198f2e100aea6f246821834bb8ce8c18e",
+        "turn": "5fa6acdd8fb4606903ecd74edfbe37349c2810b491338ed17673ec9c497f9048"
+      },
+      "runs": {
+        "ghostty": {
+          "version": "Ghostty 1.3.1-arch2",
+          "fence": "DA1",
+          "cellPx": "6x15",
+          "matched": 256,
+          "halves": 2
+        },
+        "alacritty": {
+          "version": "alacritty 0.17.0 (94e7c887)",
+          "fence": "DA1",
+          "cellPx": "6x15",
+          "matched": 113,
+          "halves": 2
+        },
+        "kitty": {
+          "version": "kitty 0.51.1 created by Kovid Goyal",
+          "fence": "DA1",
+          "cellPx": "6x15",
+          "matched": 256,
+          "halves": 2
+        },
+        "foot": {
+          "version": "foot version: 1.28.0 (Sep 08 2026, branch 'makepkg') +pgo +ime +graphemes +toplevel-tag +blur -assertions",
+          "fence": "DA1",
+          "cellPx": "6x16",
+          "matched": 254,
+          "halves": 2
+        },
+        "wezterm": {
+          "version": "wezterm 20260716-195552-76b606ec",
+          "fence": "DA1",
+          "cellPx": "7x15",
+          "matched": 256,
+          "halves": 2
+        },
+        "xfce4-terminal": {
+          "version": "xfce4-terminal 1.2.0 (Xfce 4.20)",
+          "fence": "DA1",
+          "cellPx": "6x16",
+          "matched": 256,
+          "halves": 2
+        },
+        "xterm": {
+          "version": "XTerm(411)",
+          "fence": "DA1",
+          "cellPx": "8x16",
+          "matched": 11,
+          "halves": 0
+        },
+        "fast": {
+          "version": null,
+          "fence": "glFinish",
+          "cellPx": "16x32",
+          "matched": 256,
+          "halves": 2
+        }
+      }
+    }
+  },
+  "live": {
+    "utc": "2026-12-12T01:28:19.836Z",
+    "bundleSha256": "1758e28105b13c0919b6a343190847b27e18ebfa9237268abf794ea4ce3e3fd0",
+    "grid": "320x80",
+    "scene": "gltf",
+    "framesPerTrial": 180,
+    "runs": {
+      "ghostty": {
+        "activeTier": "octant",
+        "emittedFps": [86.76, 87.71, 87],
+        "captureToWriteP95Ms": [19.61, 17.99, 21.13],
+        "dropped": 0
+      },
+      "alacritty": {
+        "activeTier": "quadrant",
+        "emittedFps": [66.72, 70.51, 70.4],
+        "captureToWriteP95Ms": [19.5, 18.72, 16.57],
+        "dropped": 0
+      },
+      "kitty": {
+        "activeTier": "octant",
+        "emittedFps": [92.22, 103.57, 91.29],
+        "captureToWriteP95Ms": [12.08, 10.87, 12.62],
+        "dropped": 0
+      },
+      "foot": {
+        "activeTier": "legacy13",
+        "emittedFps": [64.34, 64.89, 68.86],
+        "captureToWriteP95Ms": [21.24, 20.87, 20.06],
+        "dropped": 0
+      },
+      "wezterm": {
+        "activeTier": "legacy13",
+        "emittedFps": [65.75, 65.64, 64.1],
+        "captureToWriteP95Ms": [21.12, 20.45, 18.54],
+        "dropped": 0
+      },
+      "xfce4-terminal": {
+        "activeTier": "quadrant",
+        "emittedFps": [64.23, 65.67, 61.46],
+        "captureToWriteP95Ms": [30.63, 28.83, 30.29],
+        "dropped": 0
+      },
+      "xterm": {
+        "activeTier": "quadrant",
+        "emittedFps": [33.59, 32.65, 32.65],
+        "captureToWriteP95Ms": [53.35, 55.43, 55.12],
+        "dropped": 0
+      },
+      "fast": {
+        "activeTier": "octant",
+        "emittedFps": [92.72, 78.59, 90.23],
+        "captureToWriteP95Ms": [12.84, 15.73, 15.07],
+        "dropped": 0
+      }
+    }
+  },
+  "exactness": {
+    "tokyoRgba60x320x160": {
+      "native1": "96d1b7c3bf95bf2d067239f23b23c13ee5807f2bfb37ffff7a720f196bb88b81",
+      "native2": "96d1b7c3bf95bf2d067239f23b23c13ee5807f2bfb37ffff7a720f196bb88b81",
+      "js": "96d1b7c3bf95bf2d067239f23b23c13ee5807f2bfb37ffff7a720f196bb88b81"
+    },
+    "ansiBodiesSha256": [
+      "5cadd9fe8f1c06e88c1287cea4cf622ed82dddacf6e95989907f9c05f630a782",
+      "b707b97f6201ee524b5690f9c76c51e74ad1fb4be2e85eae97e54e06a6ef7710",
+      "fb38e073c3d38d991b745c1977ba92db3d9673bbc501e2fb54fb763dee73bc6d"
+    ],
+    "order": [
+      "Tokyo 60 frames at 320x80 half-block",
+      "Courtyard walk 70 frames at 1219x315 octant",
+      "Courtyard turn 70 frames at 1219x315 octant"
+    ]
+  },
+  "portable": {
+    "archiveSha256": "a1730126f9a69d97b83af1661f48c0ba16c6450834a0c066c2ed6cd3de0fcbe0",
+    "grid": "80x24",
+    "octant": [
+      "ab399ce5d37131e4e2361e9b26841c7198f2e100aea6f246821834bb8ce8c18e",
+      "5fa6acdd8fb4606903ecd74edfbe37349c2810b491338ed17673ec9c497f9048"
+    ],
+    "halfblock": [
+      "9f526b27021b89427cf5bd613d6b65a59074ebc771288e37e3cb33f373b826b7",
+      "44bb9d15fd4167adec855e68f2ab21323d6233a6bd981f53d58bc641d51e719a"
+    ]
+  },
+  "quality": {
+    "framesPerSequence": 24,
+    "inputSha256": {
+      "tokyo": "0f12ea2b5f10a3d44bb706cbb949c50d8c6787d338ecdb95e92e20cbf718c2fb",
+      "world-static": "777be21a44e7a212d6f4aea072fb78eb6e38402d98843ab15fdea934679d36d5",
+      "world-walk": "8b1011f8f981533fa8ceb6404474d9f0dd10de5e84197f4118f91c68b881cadb"
+    },
+    "three": {
+      "ssim": 0.8862618739039704,
+      "gmsd": 0.2014349970138735,
+      "edge_f1": 0.858542511922045,
+      "delta_e": 0.014487520869200429,
+      "delta_e_blur": 0.003381839817630764,
+      "flicker": 0.0025315222016405784,
+      "temporal_err": 2.8244071583385053,
+      "kb_per_frame": 54.42460654438406
+    },
+    "chafa": {
+      "ssim": 0.8798337922035687,
+      "gmsd": 0.20255833843515977,
+      "edge_f1": 0.8126664447123119,
+      "delta_e": 0.016956595484063856,
+      "delta_e_blur": 0.006047879409041921,
+      "flicker": 0.00362844851705778,
+      "temporal_err": 2.7342210707889087,
+      "kb_per_frame": 61.77616904438406
+    },
+    "aniterm": {
+      "ssim": 0.8609228746548664,
+      "gmsd": 0.2228381559252739,
+      "edge_f1": 0.7446488151194179,
+      "delta_e": 0.016375833915339574,
+      "delta_e_blur": 0.004565095717193386,
+      "flicker": 0.0023882416706396906,
+      "temporal_err": 2.9131780927595883,
+      "kb_per_frame": 62.63415704257246,
+      "cpu_ms_per_frame": 363.30734283546917
+    }
+  }
+}

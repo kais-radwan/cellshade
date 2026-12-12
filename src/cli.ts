@@ -4,17 +4,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { Session, type BackendName } from "./session";
+import type { BackendName } from "./session";
 import type { Sampling } from "./backends/octant";
+import { riverPath } from "./river";
 
+// Load the host synchronously. Bun 1.3.8 intermittently stalls one of its
+// parallel module loaders before main() on repeated cold CLI launches.
+const { Session } = require("./session") as typeof import("./session");
 const ROOT = path.resolve(import.meta.dir, "..");
-const BACKENDS: BackendName[] = ["octant", "half-block", "glyph-fit", "aniterm"];
+const BACKENDS: BackendName[] = ["octant", "half-block", "glyph-fit", "aniterm", "rasterminal"];
 
 const { values: a, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     backend: { type: "string", default: "octant,half-block" },
-    scene: { type: "string", default: "world" },
+    scene: { type: "string" },
+    html: { type: "string" },
     fps: { type: "string", default: "60" },
     grid: { type: "string" },
     "max-cols": { type: "string" },
@@ -25,16 +30,16 @@ const { values: a, positionals } = parseArgs({
     dither: { type: "string", default: "auto" },
     threads: { type: "string", default: "4" },
     tolerance: { type: "string", default: "0" },
-    ss: { type: "string", default: "2" },
+    ss: { type: "string" },
     simplicity: { type: "string", default: "0.0004" },
     "sample-px": { type: "string", default: "auto" },
     sampling: { type: "string", default: "auto" },
     raster: { type: "string", default: "8x16" },
-    frames: { type: "string", default: "24" },
+    frames: { type: "string" },
     out: { type: "string" },
     param: { type: "string", multiple: true }, // scene URL parameters, key=value
     hysteresis: { type: "string", default: "0.0008" },
-    seconds: { type: "string", default: "10" },
+    seconds: { type: "string" },
     sink: { type: "boolean", default: false },
     autopilot: { type: "boolean", default: false },
     stats: { type: "string" },
@@ -50,7 +55,10 @@ const usage = `three-terminal — Three.js scenes rendered as UTF-8 text + 24-bi
 
   three-terminal demo  [--scene world|calibration|gltf] [--backend octant|half-block|glyph-fit|aniterm[,..]] [--grid 120x34]
   three-terminal demo --scene gltf [--param model=LittlestTokyo.glb] [--autopilot]  (files under .eval/assets/)
-  three-terminal bench [--scene world] [--backend ..] [--grid 160x45] [--seconds 10] [--sink]
+  three-terminal demo --scene river [--html ../3d-scene/index.html] [--param hour=17]  (3d-scene build)
+  three-terminal demo --scene river --backend rasterminal,half-block  (requires scripts/setup-bench.sh blocks)
+  three-terminal bench [--scene world] [--backend ..] [--grid 160x45] [--seconds 10 | --frames N] [--sink]
+                       --frames waits for assets and advances the camera at 1/60 s per emitted frame
   three-terminal serve [--scene world]       (same app in a normal browser tab, for comparison)
   three-terminal capture --scene world --out DIR [--param model=x.glb] [--grid 160x40] [--raster 8x16] [--frames 24]
   three-terminal doctor
@@ -63,8 +71,8 @@ Options: --fps N (credit cap, default 60)  --angle default|gl|vulkan  --glyphs a
          --max-cols N  --ss N (half-block supersampling)  --sample-px N|auto (octant: px per sample edge)  --sampling auto|fine|dots (octant fit grid; auto: dots for cells under 8 px)  --simplicity X --hysteresis X (octant fit)  --threads N (torch CPU threads)
          --stats file.json  --autopilot (scripted camera)
 Window:  --term fast [--font-size N] [--windowed]  local UTF-8/ANSI terminal (default 1 = 2x4 px, +/- zoom, F11 fullscreen)
-         --font-size N [--term ghostty|alacritty] [--windowed]: run in a fresh fullscreen window at that font size and
-         print the result here (your terminal config is untouched; Ghostty --font-size 1 = 2x4 px cells on a 2x display)
+         --font-size N [--term ghostty|alacritty|kitty|foot|wezterm|xfce4-terminal|xterm] [--windowed]
+         run in a fresh window and print the result here (fullscreen where supported, terminal config untouched)
 In the demo: WASD move, drag or arrows to look, Shift run, b next backend, p pause, i HUD, r repaint, q/Esc quit.`;
 
 if (a.help) { console.log(usage); process.exit(0); }
@@ -117,11 +125,24 @@ async function doctor() {
   console.log(JSON.stringify(out, null, 2));
 }
 
-type DemoStats = { emittedFps: number; grid: string; backend: string; errors: string[]; ms: { captureToTerminal: { p50: number } }; inputToWriteProxyMs: { p95: number } | null; terminal: { cellPx: { w: number; h: number } | null } | null };
+type DemoRun = {
+  emittedFps: number; grid: string; capture: string; backend: string;
+  ms: { captureToTerminal: { p50: number | null }; write: { p50: number | null } };
+};
+type DemoStats = DemoRun & {
+  frames: { emitted: number };
+  runs?: (DemoRun & { frames: number; cellPx: { w: number; h: number } | null })[];
+  errors: string[]; inputToWriteProxyMs: { p95: number } | null; terminal: { cellPx: { w: number; h: number } | null } | null;
+};
 function printSummary(s: DemoStats) {
-  console.log(`three-terminal: ${s.backend} at ${s.grid}, ${s.emittedFps} emitted fps, capture->terminal p50 ${s.ms.captureToTerminal.p50} ms` +
-    (s.inputToWriteProxyMs ? `, input->write p95 ${s.inputToWriteProxyMs.p95} ms (software proxy)` : "") +
-    (s.terminal ? `, cell ${s.terminal.cellPx ? `${s.terminal.cellPx.w}x${s.terminal.cellPx.h} px (reported)` : "size not reported (assuming 1:2)"}` : ""));
+  for (const r of s.runs ?? [{ ...s, frames: s.frames.emitted, cellPx: s.terminal?.cellPx }]) {
+    const fps = r.frames < 2 ? "too few frames for FPS" : `${r.emittedFps} emitted fps`;
+    const px = r.cellPx ? ` of ${r.cellPx.w}x${r.cellPx.h} px` : "";
+    console.log(`three-terminal: ${r.backend} at ${r.grid} cells${px}, ${r.capture} game px, ${fps}, ` +
+      `write p50 ${r.ms.write.p50} ms, capture->terminal p50 ${r.ms.captureToTerminal.p50} ms, ${r.frames} frames`);
+  }
+  if (s.inputToWriteProxyMs) console.log(`input->write p95 ${s.inputToWriteProxyMs.p95} ms (software proxy)`);
+  if (s.terminal && !s.terminal.cellPx) console.log("cell size not reported (assuming 1:2)");
   if (s.errors.length) console.error("errors:\n" + s.errors.join("\n"));
 }
 
@@ -146,6 +167,17 @@ async function relaunchInWindow() {
 }
 
 async function main() {
+  const scene = a.scene ?? (a.html !== undefined ? "river" : "world");
+  if (a.html !== undefined && scene !== "river") throw new Error("--html is for the 3d-scene river adapter");
+  if (scene === "river" && !["demo", "bench", "capture"].includes(cmd))
+    throw new Error("The river adapter runs with demo, bench or capture");
+  const htmlFile = scene === "river" ? riverPath(a.html) : undefined;
+  if (a.frames !== undefined && (!Number.isSafeInteger(+a.frames) || +a.frames < 1))
+    throw new Error("--frames must be a positive integer");
+  if (cmd === "bench" && a.frames && a.seconds !== undefined) throw new Error("choose either --frames or --seconds");
+  if (cmd === "bench" && a.seconds !== undefined && (!Number.isFinite(+a.seconds) || +a.seconds <= 0))
+    throw new Error("--seconds must be positive");
+  if (cmd === "bench" && (!Number.isFinite(+a.fps!) || +a.fps! <= 0)) throw new Error("--fps must be positive");
   const fast = a.term === "fast";
   if (fast && (cmd !== "bench" && cmd !== "demo" || a.sink)) throw new Error("--term fast is for demo or bench without --sink");
   if (!fast && (a["font-size"] || a.term) && !process.env.TT_IN_WINDOW && ["demo", "bench", "doctor"].includes(cmd)) return relaunchInWindow();
@@ -153,20 +185,26 @@ async function main() {
   if (cmd === "serve") {
     // Normal browser presentation of the same app (no token -> SDK stays inactive, DOM input is used).
     const { PageHost } = await import("./host");
-    const host = new PageHost(`examples/${a.scene}/main.ts`, { onHello() {}, onFrame() {}, onClose() {}, onError() {} }, "/dev/null");
+    const host = new PageHost(`examples/${scene}/main.ts`, { onHello() {}, onFrame() {}, onClose() {}, onError() {} }, "/dev/null");
     await host.start();
     console.log(host.url.replace(/\?token=.*/, ""));
     return new Promise<void>(() => {});
   }
   const pageParams = Object.fromEntries((a.param ?? []).map((kv) => kv.split("=", 2) as [string, string]));
+  if (htmlFile) {
+    if (pageParams.loop) throw new Error("The river adapter already schedules frames on credit. Omit --param loop.");
+    if ("hour" in pageParams && (!pageParams.hour || !(+pageParams.hour >= 0 && +pageParams.hour < 24)))
+      throw new Error("river hour must be in [0, 24)");
+    if ("msaa" in pageParams && !["0", "4"].includes(pageParams.msaa)) throw new Error("river msaa must be 0 or 4");
+  }
   if (cmd === "capture") {
     // Deterministic dataset capture: lockstep at 30 fps of scene time, autopilot camera, raw RGBA frames to --out.
     const raster = parseGrid(a.raster)!;
     if (!a.out) throw new Error("capture needs --out DIR");
     const session = new Session({
-      backends: ["capture"], scene: a.scene!, fps: 1000, grid: parseGrid(a.grid) ?? { cols: 160, rows: 40 }, angle: a.angle!,
+      backends: ["capture"], scene, htmlFile, fps: 1000, grid: parseGrid(a.grid) ?? { cols: 160, rows: 40 }, angle: a.angle!,
       glyphs: workerGlyphs(a.glyphs!), threads: 1, tolerance: 0, ss: 1, simplicity: 0, hysteresis: 0, samplePx: 1, sink: true,
-      autopilot: true, fixedDt: 1 / 30, maxFrames: +a.frames!, pageParams, logDir: path.join(ROOT, ".logs"),
+      autopilot: true, fixedDt: 1 / 30, maxFrames: Number(a.frames ?? 24), pageParams, logDir: path.join(ROOT, ".logs"),
       capture: { outDir: a.out, raster: { w: raster.cols, h: raster.rows } },
     });
     const stats = await session.run() as { frames: unknown; errors: string[] };
@@ -182,24 +220,30 @@ async function main() {
   if (a.glyphs !== "auto" && !WORKER_TIERS.includes(a.glyphs!)) normalizeGlyphTier(a.glyphs!);
   const backends = a.backend!.split(",").map((s) => s.trim()) as BackendName[];
   for (const b of backends) if (!BACKENDS.includes(b)) throw new Error(`unknown backend ${b}`);
+  const blocks = backends.includes("rasterminal");
+  if (blocks && (a.pace !== "off" || +a.tolerance! !== 0 || (a.ss !== undefined && +a.ss !== 1)))
+    throw new Error("Rasterminal comparisons use --pace off --tolerance 0 --ss 1");
   const bench = cmd === "bench";
+  const frameCount = bench && a.frames !== undefined ? Number(a.frames) : undefined;
   const sink = a.sink || (bench && !fast && !process.stdout.isTTY);
   if (fast && a.glyphs === "full" && backends.some((b) => b === "aniterm" || b === "glyph-fit"))
     throw new Error("--term fast supports worker glyphs up to --glyphs octants");
   const logDir = path.join(ROOT, ".logs");
   const session = new Session({
     fastWindow: fast ? { fontSize: Number(a["font-size"] ?? 1), windowed: a.windowed } : undefined,
-    backends, scene: a.scene!, fps: +a.fps!, grid: parseGrid(a.grid) ?? (sink ? { cols: 160, rows: 45 } : undefined),
+    backends, scene, htmlFile, fps: +a.fps!, grid: parseGrid(a.grid) ?? (sink ? { cols: 160, rows: 45 } : undefined),
     maxCols: a["max-cols"] ? +a["max-cols"] : undefined, angle: a.angle!, glyphs: workerGlyphs(a.glyphs!), threads: +a.threads!,
-    colors: a.colors, displayGlyphs: WORKER_TIERS.includes(a.glyphs!) ? "auto" : a.glyphs, pace: a.pace !== "off",
+    colors: a.colors, displayGlyphs: blocks && a.glyphs === "auto" && backends.every(b => b === "rasterminal" || b === "half-block")
+      ? "halfblock" : WORKER_TIERS.includes(a.glyphs!) ? "auto" : a.glyphs, pace: a.pace !== "off",
     dither: a.dither === "on" ? true : a.dither === "off" ? false : undefined,
-    tolerance: +a.tolerance!, ss: +a.ss!, simplicity: +a.simplicity!, samplePx: a["sample-px"] === "auto" ? 0 : +a["sample-px"]!, sampling: a.sampling as Sampling, hysteresis: +a.hysteresis!, sink, seconds: bench ? +a.seconds! : undefined,
+    tolerance: +a.tolerance!, ss: Number(a.ss ?? (blocks ? 1 : 2)), simplicity: +a.simplicity!, samplePx: a["sample-px"] === "auto" ? 0 : +a["sample-px"]!, sampling: a.sampling as Sampling, hysteresis: +a.hysteresis!, sink,
+    seconds: bench && !frameCount ? Number(a.seconds ?? 10) : undefined, maxFrames: frameCount, fixedDt: frameCount ? 1 / 60 : undefined,
     autopilot: bench || a.autopilot!, logDir, statsFile: a.stats, pageParams,
   });
-  const stats = await session.run();
+  const stats = await session.run() as DemoStats;
   if (bench) console.log(JSON.stringify(stats, null, 2));
   else printSummary(stats as DemoStats);
-  process.exit(0);
+  process.exit((bench || htmlFile) && (stats.errors.length || (frameCount && stats.frames.emitted !== frameCount)) ? 1 : 0);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

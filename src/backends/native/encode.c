@@ -251,3 +251,50 @@ int encode_octants(const uint8_t *px, uint8_t *shown, uint8_t *masks, int valid,
   }
   return (int)(pen.out - out);
 }
+
+// The half-block backend uses the same six-byte RGB record and the same sequence
+// of CUP, foreground, background and UTF-8 bytes as its JavaScript fallback.
+static inline uint32_t average(const uint8_t *p, int stride, int ss, double inv) {
+  if (ss == 1) return rgb(p);
+  int r = 0, g = 0, b = 0;
+  for (int y = 0; y < ss; y++) {
+    const uint8_t *row = p + y * stride;
+    for (int x = 0; x < ss; x++, row += 4) {
+      r += row[0]; g += row[1]; b += row[2];
+    }
+  }
+  return (uint32_t)(r * inv + 0.5) | ((uint32_t)(g * inv + 0.5) << 8) | ((uint32_t)(b * inv + 0.5) << 16);
+}
+
+int encode_halves(const uint8_t *px, uint8_t *shown, int valid, int rows, int cols,
+                  int top, int left, int ss, int tol, uint8_t *out) {
+  uint8_t *start = out;
+  int stride = cols * ss * 4, half = ss * stride;
+  double inv = 1.0 / (ss * ss);
+  int fg = -1, bg = -1;
+  for (int r = 0; r < rows; r++) {
+    const uint8_t *bottom = px + (rows - 1 - r) * 2 * half;
+    int next = -1;
+    for (int c = 0; c < cols; c++, shown += 6, bottom += ss * 4) {
+      int a = average(bottom + half, stride, ss, inv), b = average(bottom, stride, ss, inv);
+      if (valid && a == (int)rgb(shown) && b == (int)rgb(shown + 3)) continue;
+      uint8_t cur[6] = {a, a >> 8, a >> 16, b, b >> 8, b >> 16};
+      if (valid && tol && !differs(cur, shown, tol) && !differs(cur + 3, shown + 3, tol)) continue;
+      memcpy(shown, cur, 6);
+      if (next != c) {
+        *out++ = 27; *out++ = '['; out = put_num(out, top + r);
+        *out++ = ';'; out = put_num(out, left + c); *out++ = 'H';
+      }
+      if (a != b && a != fg) {
+        memcpy(out, "\033[38;2;", 7); out = put_rgb(out + 7, a); *out++ = 'm'; fg = a;
+      }
+      if (b != bg) {
+        memcpy(out, "\033[48;2;", 7); out = put_rgb(out + 7, b); *out++ = 'm'; bg = b;
+      }
+      if (a == b) *out++ = ' ';
+      else { *out++ = 0xe2; *out++ = 0x96; *out++ = 0x80; }
+      next = c + 1;
+    }
+  }
+  return (int)(out - start);
+}

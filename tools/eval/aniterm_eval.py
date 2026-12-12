@@ -60,6 +60,7 @@ def main():
     ap.add_argument("--seqs")
     ap.add_argument("--backends", default="aniterm,glyph-fit")
     ap.add_argument("--threads", type=int, default=2)
+    ap.add_argument("--exact", action="store_true", help="zero color tolerance and no perceptual skips")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     names = args.seqs.split(",") if args.seqs else sorted(
@@ -81,7 +82,7 @@ def main():
             meta = json.load(open(os.path.join(args.dataset, name, "meta.json")))
             cols, rows, cw, ch, w, h = (meta[k] for k in ("cols", "rows", "cellW", "cellH", "width", "height"))
             masks = masks_at(ch, cw)
-            writer = DiffWriter(-1, rows, cols, tolerance=2, perceptual=True, custom_tables=tables)
+            writer = DiffWriter(-1, rows, cols, tolerance=0 if args.exact else 2, perceptual=not args.exact, custom_tables=tables)
             if renderer is not None:
                 renderer.reset()
             refs, outs, nbytes, ms = [], [], [], []

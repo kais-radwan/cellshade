@@ -8,9 +8,11 @@
 import { parseArgs } from "node:util";
 import fs from "node:fs";
 import { GLYPH_CHARS, OctantBackend } from "../src/backends/octant";
+import { HalfBlockBackend } from "../src/backends/halfblock";
+import { FORMAT_RGBA8_BOTTOM_UP } from "../src/protocol";
 import { nativeEncoder, nativeStatus } from "../src/backends/native";
 import { AnsiScreen } from "../src/fast/screen";
-import { verifyCells } from "./verify_cells";
+import { verifyCells, verifyHalves } from "./verify_cells";
 
 
 const { values: a } = parseArgs({ options: { frames: { type: "string", default: "200" }, tol: { type: "string" }, "vary-tol": { type: "boolean", default: false },
@@ -27,7 +29,10 @@ if (a.compare) {
   const files = fs.readdirSync(dir).filter((f) => f.startsWith("frame_")).sort();
   if (!files.length) throw new Error(`no frames in ${dir}`);
   const terminal = new AnsiScreen(grid.cols + grid.left, grid.rows + grid.top);
-  const nat = new OctantBackend(1, 2), js = new OctantBackend(1, 2);
+  const ss = grid.format === FORMAT_RGBA8_BOTTOM_UP ? grid.width / grid.cols : 0;
+  const backend = () => ss ? new HalfBlockBackend(ss) : new OctantBackend(1, 2);
+  const nat = backend(), js = backend();
+  const hash = new Bun.CryptoHasher("sha256");
   js.useNative = false;
   await nat.reset(grid); await js.reset(grid);
   let tn = 0, tj = 0, bytes = 0;
@@ -42,12 +47,17 @@ if (a.compare) {
     tj += performance.now() - t;
     bytes += a1.length;
     if (Buffer.compare(a1, a2)) throw new Error(`frame ${f} (tol ${tol}) differs: ${a1.length} vs ${a2.length} bytes`);
+    hash.update(a1);
     terminal.write(a1);
-    try { verifyCells(px, terminal, grid, tol); }
+    try {
+      if (ss) verifyHalves(px, terminal, grid, ss, tol);
+      else verifyCells(px, terminal, grid, tol);
+    }
     catch (e) { throw new Error(`frame ${f}: ${e}`); }
   }
   console.log(`ok: ${files.length} frames ${grid.cols}x${grid.rows} identical, decoded cells verified (tol ${a.tol ?? "varying"}), ${(bytes / files.length / 1024).toFixed(0)} KB/frame; ` +
     `native ${(tn / files.length).toFixed(2)} ms/frame, JS ${(tj / files.length).toFixed(2)} ms/frame`);
+  console.log("ANSI bodies SHA-256", hash.digest("hex"));
   process.exit(0);
 }
 const cols = 61, rows = 23, top = 2, left = 3; // odd sizes and an offset grid

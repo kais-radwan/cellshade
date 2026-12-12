@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ServerWebSocket } from "bun";
 import { MAX_FRAME_PIXELS, FRAME_HEADER_BYTES, type HostToPage, type PageToHost } from "./protocol";
+import { gameThree, riverPage } from "./river";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const STATIC: [string, string][] = [
@@ -26,14 +27,31 @@ export class PageHost {
   private browser: ReturnType<typeof Bun.spawn> | null = null;
   private profileDir = "";
   private bundle = "";
+  htmlSha256?: string;
   url = "";
 
-  constructor(private entry: string, private ev: PageHostEvents, private logFile: string, private params: Record<string, string> = {}) {}
+  constructor(private entry: string, private ev: PageHostEvents, private logFile: string, private params: Record<string, string> = {},
+    private htmlFile?: string) {}
 
-  async start(): Promise<void> {
-    const built = await Bun.build({ entrypoints: [path.join(ROOT, this.entry)], target: "browser", minify: false, sourcemap: "inline" });
-    if (!built.success) throw new Error("bundle failed:\n" + built.logs.join("\n"));
-    this.bundle = await built.outputs[0].text();
+  async start(benchmarkBundle?: string): Promise<void> {
+    const river = this.htmlFile && riverPage(this.htmlFile);
+    if (river) {
+      this.htmlSha256 = river.sha256;
+      const built = await Bun.build({ entrypoints: [path.join(ROOT, this.entry)], target: "browser", format: "iife", plugins: [gameThree] });
+      if (!built.success) throw new Error("game adapter build failed:\n" + built.logs.join("\n"));
+      this.bundle = await built.outputs[0].text();
+    } else if (benchmarkBundle) {
+      // Repeated fixed-frame trials share one previously verified browser build.
+      if (!/^[0-9a-f]{64}$/.test(benchmarkBundle)) throw new Error("invalid benchmark bundle hash");
+      const bytes = fs.readFileSync(path.join(ROOT, ".cache/bench", benchmarkBundle + ".js"));
+      if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== benchmarkBundle)
+        throw new Error("benchmark bundle checksum mismatch");
+      this.bundle = bytes.toString("utf8");
+    } else {
+      const built = await Bun.build({ entrypoints: [path.join(ROOT, this.entry)], target: "browser", minify: false, sourcemap: "inline" });
+      if (!built.success) throw new Error("bundle failed:\n" + built.logs.join("\n"));
+      this.bundle = await built.outputs[0].text();
+    }
     const page = `<!doctype html><meta charset="utf-8"><title>three-terminal</title>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block}</style>
 <script type="module" src="/app.js"></script>`;
@@ -43,10 +61,21 @@ export class PageHost {
       port: 0,
       fetch: (req, server) => {
         const u = new URL(req.url);
+        if (river && u.pathname === "/") {
+          if (u.searchParams.get("token") !== this.token) return new Response("forbidden", { status: 403 });
+          return new Response(river.html, { headers: {
+            "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
+            "content-security-policy": "default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self' data: blob: ws://127.0.0.1:" + server.port,
+          } });
+        }
+        if (river && u.pathname === "/error" && req.method === "POST" && u.searchParams.get("token") === this.token) {
+          void req.text().then(text => this.ev.onError("river: " + text.slice(0, 500)));
+          return new Response(null, { status: 204 });
+        }
         if (u.pathname === "/") return new Response(page, { headers: { "content-type": "text/html" } });
         if (u.pathname === "/app.js") return new Response(this.bundle, { headers: { "content-type": "text/javascript" } });
         // Static assets for scenes (.eval/assets: third-party test models) and the three.js Draco decoder.
-        for (const [prefix, dir] of STATIC) {
+        for (const [prefix, dir] of river ? [] : STATIC) {
           if (!u.pathname.startsWith(prefix)) continue;
           const file = path.resolve(dir, decodeURIComponent(u.pathname.slice(prefix.length)));
           if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return new Response("not found", { status: 404 });

@@ -208,6 +208,11 @@ int next_event(int *data) {
         }
         break;
       case SDL_MOUSEWHEEL: data[0] = e.wheel.y; return 6;
+      case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP:
+        if (e.button.button == SDL_BUTTON_LEFT) {
+          data[0] = e.type == SDL_MOUSEBUTTONDOWN; return 7;
+        }
+        break;
     }
   }
   return 0;

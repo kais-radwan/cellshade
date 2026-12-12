@@ -333,7 +333,9 @@ export class TerminalSession {
     if (b === 64 || b === 65) return this.h.onInput({ type: "wheel", delta: b === 64 ? -1 : 1 });
     const motion = (b & 32) !== 0;
     if (!motion) {
-      this.mouseDown = press && (b & 3) !== 3;
+      const down = press && (b & 3) !== 3;
+      if (down !== this.mouseDown) this.h.onInput({ type: "drag", down });
+      this.mouseDown = down;
       this.lastMouse = this.mouseDown ? [x, y] : null;
       return;
     }

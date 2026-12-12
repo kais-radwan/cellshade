@@ -1,0 +1,253 @@
+{
+  "kind": "River game, separate encoder and terminal timings. See BENCHMARKS.md for the method.",
+  "htmlSha256": "2391e28bf7f2cbb496383f5d209eac111de1c1d71bee63cbe40f80a5fbc8451e",
+  "host": {
+    "date": "2026-12-12T02:05:03.277Z",
+    "commit": "60fc2c1ab2be38048d6895ee72272e83774a85e3",
+    "dirty": true,
+    "platform": "linux",
+    "kernel": "7.1.8-arch1-3",
+    "arch": "x64",
+    "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
+    "logicalCpus": 8,
+    "bun": "1.3.8",
+    "display": "unspecified"
+  },
+  "gl": "ANGLE (Intel, Vulkan 1.4.354 (Intel(R) Iris(R) Xe Graphics (TGL GT2) (0x00009A49)), Intel open-source Mesa driver)",
+  "rasterminalCommit": "dba6d470bf6dc5830ea7ce91cd8d7bc5ff76d223",
+  "rasterminalLibrarySha256": "52afdd1257efc0e803741ae72514d3826e2ff5856d51646ab5354a6daf74adc2",
+  "nativeSourceSha256": "b516d6f8874a5f7aea76652ef7f1439322eb258a364828faa0545424a3e31b2e",
+  "encoding": {
+    "source": "1x2 truecolor half-blocks, RGBA8 bottom-up, 1/30 second steps",
+    "frames": 180,
+    "warmup": 30,
+    "repeats": 8,
+    "order": "AB BA alternating, A is three-terminal",
+    "results": [
+      {
+        "date": "2026-12-12T02:02:44.401Z",
+        "grid": "320x90",
+        "sourceSha256": "31e67e7403857f19b99551a095876d3c6b92c08d7aed790218658e5fe7218cb0",
+        "checkedPixelsPerEncoder": 10368000,
+        "three": {
+          "meanMs": 0.4198573966666667,
+          "p95Ms": 0.6360345000000001,
+          "stagingMs": 0,
+          "bytesPerFrame": 1022586,
+          "trialMeansMs": [
+            0.3868461999999999,
+            0.43924151999999983,
+            0.4204854333333333,
+            0.4007097599999997,
+            0.4218305466666667,
+            0.3755037,
+            0.4192293600000001,
+            0.44238649333333324
+          ],
+          "streamSha256": "3eeb1ec794679d223411af952faba68bd8f8e47ab3e96d74592177b18dc98b3e"
+        },
+        "rasterminal": {
+          "meanMs": 0.7679373499999997,
+          "p95Ms": 1.1697525,
+          "stagingMs": 0.13357481666666665,
+          "bytesPerFrame": 969028,
+          "trialMeansMs": [
+            0.7447571066666664,
+            0.73823082,
+            1.2162659933333333,
+            0.7039729133333333,
+            0.7433788733333334,
+            0.9296910399999999,
+            0.7950907266666669,
+            0.7911175933333332
+          ],
+          "streamSha256": "cc099d88c5a997600970d299391747497face1b2432974a52b8122e1c6c061db"
+        },
+        "core0ThrottleCountChange": 0
+      },
+      {
+        "date": "2026-12-12T02:05:03.277Z",
+        "grid": "480x133",
+        "sourceSha256": "a78b79268da00d55a78ad73f17c863f0240c37d83adf835baf58e60b17cf4f71",
+        "checkedPixelsPerEncoder": 22982400,
+        "three": {
+          "meanMs": 0.7856330133333332,
+          "p95Ms": 1.16317,
+          "stagingMs": 0,
+          "bytesPerFrame": 2255955,
+          "trialMeansMs": [
+            0.74614674,
+            0.7276820133333334,
+            0.7775618599999998,
+            1.2179717133333332,
+            0.8768717666666663,
+            0.7937041666666667,
+            0.7754802666666664,
+            0.8310250066666669
+          ],
+          "streamSha256": "3af85a4bfe445a95576283e5c3bac6b2d6b360c632a799b2459b1c3276134fb7"
+        },
+        "rasterminal": {
+          "meanMs": 1.5587867966666673,
+          "p95Ms": 2.221907,
+          "stagingMs": 0.20606638333333338,
+          "bytesPerFrame": 2138423,
+          "trialMeansMs": [
+            1.4456104600000006,
+            1.4951909066666667,
+            1.6769456199999997,
+            2.107958100000001,
+            1.689957966666666,
+            1.5016433266666673,
+            1.4751917933333327,
+            1.615930266666667
+          ],
+          "streamSha256": "0e7ddf5c72628c86f4f58774922dddd5226069272783e0275abe74bd4f2cc4c1"
+        },
+        "core0ThrottleCountChange": 0
+      },
+      {
+        "date": "2026-12-12T02:02:59.802Z",
+        "grid": "640x180",
+        "sourceSha256": "32a46e20451ef49aac0f3af3b3758a0d1edf7c0b6c298f543a4a4b6d1e5f0d1e",
+        "checkedPixelsPerEncoder": 41472000,
+        "three": {
+          "meanMs": 1.4117715999999998,
+          "p95Ms": 2.0895460000000003,
+          "stagingMs": 0,
+          "bytesPerFrame": 4058551,
+          "trialMeansMs": [
+            2.1890388533333343,
+            2.321929506666666,
+            2.6123635066666666,
+            1.40848284,
+            1.3977596733333333,
+            1.4150603599999996,
+            1.39669698,
+            1.3960150533333335
+          ],
+          "streamSha256": "0ce0564d11f59555e1f69eb749b0f248600c0972d848f259b206480ce135f091"
+        },
+        "rasterminal": {
+          "meanMs": 3.0429659266666684,
+          "p95Ms": 4.378888,
+          "stagingMs": 0.3960340933333334,
+          "bytesPerFrame": 3848012,
+          "trialMeansMs": [
+            4.838987053333333,
+            4.864186026666668,
+            4.725355833333335,
+            3.212386733333336,
+            2.7422138800000004,
+            2.8735451200000006,
+            2.6596458333333337,
+            2.6439864800000006
+          ],
+          "streamSha256": "c25dbec9edd6344331233ca9446163d4617011bd03406bdad27a53fa1cd97eaa"
+        },
+        "core0ThrottleCountChange": 0
+      },
+      {
+        "date": "2026-12-12T02:03:26.112Z",
+        "grid": "960x266",
+        "sourceSha256": "80abb5c2112079717a64976f742f85a56663a06006c759f4152b0976f67266dc",
+        "checkedPixelsPerEncoder": 91929600,
+        "three": {
+          "meanMs": 3.1559313666666666,
+          "p95Ms": 4.0917075,
+          "stagingMs": 0,
+          "bytesPerFrame": 8960269,
+          "trialMeansMs": [
+            3.369055293333333,
+            3.076448586666666,
+            3.1687941266666675,
+            3.1506785466666667,
+            3.0795227400000016,
+            3.2919384000000016,
+            3.1517039000000007,
+            3.160158833333333
+          ],
+          "streamSha256": "2996d63ccfce0ac85ded2cdaa9b598e4d13a7e8cf6ef61a8e56528e2fd5d2ec5"
+        },
+        "rasterminal": {
+          "meanMs": 6.192571276666665,
+          "p95Ms": 7.381438,
+          "stagingMs": 0.7681485166666667,
+          "bytesPerFrame": 8497493,
+          "trialMeansMs": [
+            6.207612806666665,
+            6.051658513333334,
+            5.932840026666665,
+            5.997628466666666,
+            6.291380386666665,
+            6.3451693933333315,
+            6.2890064333333315,
+            6.177529746666664
+          ],
+          "streamSha256": "9295271daaa769d8c5fd249f37cf82c3fdf73b098c3b202bf617b955f898a54e"
+        },
+        "core0ThrottleCountChange": 0
+      }
+    ]
+  },
+  "replay": {
+    "grid": "480x133",
+    "fontSize": 2,
+    "display": "Weston headless GL 1920x1080",
+    "sourceSha256": "acb0438fdbf22275dc4a0aadd9413f1044ad3f52c73df70bb0c514d5251e8873",
+    "warmup": 1,
+    "frames": 30,
+    "order": "AB BA AB BA, A is three-terminal",
+    "ghosttyVersion": "ghostty 1.3.1-arch2",
+    "ghosttyCellPx": "2x4",
+    "fastCellPx": "4x8",
+    "ghosttyFence": "DA1",
+    "fastFence": "glFinish",
+    "results": [
+      {
+        "encoder": "half-block",
+        "streamSha256": "e13d5f852b08d0ced8feab87e0280b25c91cd9917a13274ea38a27aa954fbff5",
+        "fast": {
+          "msPerFrame": 3.252,
+          "samplesMs": [
+            2.204745699999997,
+            3.178758466666689,
+            3.7799248333333404,
+            3.3253363333333255
+          ]
+        },
+        "ghostty": {
+          "msPerFrame": 140.1218,
+          "samplesMs": [
+            143.96718446666668,
+            129.74028436666669,
+            184.8079150666667,
+            136.27648789999998
+          ]
+        }
+      },
+      {
+        "encoder": "rasterminal",
+        "streamSha256": "2c769fe702b5509e5637f457ce3fca1a7d5bc12fcfa25c56cec35b28f72932b5",
+        "fast": {
+          "msPerFrame": 2.9247,
+          "samplesMs": [
+            2.0544729333333334,
+            2.808719199999996,
+            3.390737199999997,
+            3.0407637333333395
+          ]
+        },
+        "ghostty": {
+          "msPerFrame": 137.6594,
+          "samplesMs": [
+            121.67071263333334,
+            137.66188063333325,
+            159.16740493333333,
+            137.65699240000006
+          ]
+        }
+      }
+    ]
+  }
+}

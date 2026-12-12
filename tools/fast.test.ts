@@ -4,7 +4,7 @@ import { nativeEncoder, nativeStatus } from "../src/backends/native";
 import { GLYPH_CHARS, OctantBackend } from "../src/backends/octant";
 import { headlessCaps } from "../src/caps";
 import { AnsiScreen, CHARS } from "../src/fast/screen";
-import { verifyCells } from "./verify_cells";
+import { verifyCells, verifyHalves } from "./verify_cells";
 
 const text = (s: string) => new TextEncoder().encode(s);
 const grid = { cols: 37, rows: 9, top: 2, left: 3 }; // all glyphs + partial SIMD batch
@@ -129,5 +129,44 @@ test("half-block and indexed colour paths address wide grids and sparse changes 
     px.fill(0, px.length - 4);
     await draw();
     expect(visible()).toEqual(before);
+  }
+});
+
+test("half-block native and JS encoders emit identical bytes across supersampling, redraws and tolerances", async () => {
+  const g = { cols: 41, rows: 7, top: 12344, left: 65300 };
+  let seed = 42;
+  const noise = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24;
+  for (const ss of [1, 2, 3, 6, 8]) {
+    const nat = new HalfBlockBackend(ss), js = new HalfBlockBackend(ss);
+    js.useNative = false;
+    const screen = new AnsiScreen(g.cols, g.rows);
+    const decoded = new HalfBlockBackend(ss);
+    const origin = { ...g, top: 0, left: 0 };
+    await decoded.reset(origin);
+    const w = g.cols * ss, h = g.rows * ss * 2;
+    const px = new Uint8Array(4 * w * h + 1).subarray(1);
+    for (const b of [nat, js]) await b.reset(g);
+    const check = async (tol: number) => {
+      for (const b of [nat, js]) b.setTolerance(tol);
+      const a = (await nat.render(px, w, h)).ansi, b = (await js.render(px, w, h)).ansi;
+      expect(Buffer.compare(a, b)).toBe(0);
+      decoded.setTolerance(tol);
+      screen.write((await decoded.render(px, w, h)).ansi);
+      verifyHalves(px, screen, origin, ss, tol);
+      return a.length;
+    };
+    expect(await check(0)).toBeGreaterThan(0);
+    expect(await check(0)).toBe(0);
+    for (const tol of [0, 1, 8, 255, 0, 2, 0]) {
+      for (let i = 0; i < px.length; i++) if (noise() < 60) px[i] = noise();
+      await check(tol);
+      expect(await check(tol)).toBe(0);
+    }
+    px.fill(255);
+    await check(0);
+    await expect(nat.render(px.subarray(1), w, h)).rejects.toThrow("grid");
+    await expect(nat.render(px, h, w)).rejects.toThrow("grid");
+    await expect(nat.reset({ ...g, left: 65535 })).rejects.toThrow("grid");
+    await expect(nat.reset({ ...g, rows: 0 })).rejects.toThrow("grid");
   }
 });

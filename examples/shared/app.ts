@@ -29,13 +29,13 @@ export interface AppScene {
 /** Scene parameters arrive on the page URL (e.g. ?model=LittlestTokyo.glb&cam=static). */
 export const params = new URLSearchParams(location.search);
 
-export async function runApp(build: (renderer: THREE.WebGLRenderer) => AppScene) {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+export async function runApp(build: (renderer: THREE.WebGLRenderer) => AppScene, antialias = true) {
+  const renderer = new THREE.WebGLRenderer({ antialias, powerPreference: "high-performance" });
   renderer.setPixelRatio(1);
   document.body.appendChild(renderer.domElement);
   const app = build(renderer);
   const input = new InputState();
-  let autopilot = false, fixedDt = 0;
+  let autopilot = false, fixedDt = 0, configured = false;
 
   const setSize = (w: number, h: number, aspect = w / h) => {
     renderer.setSize(w, h, false);
@@ -46,7 +46,12 @@ export async function runApp(build: (renderer: THREE.WebGLRenderer) => AppScene)
 
   const bridge = await createTerminalBridge({
     renderer,
-    onConfig: (cfg: TerminalConfig) => { autopilot = cfg.autopilot; fixedDt = cfg.fixedDt; setSize(cfg.width, cfg.height, cfg.displayAspect); },
+    onConfig: (cfg: TerminalConfig) => {
+      autopilot = cfg.autopilot;
+      fixedDt = cfg.fixedDt;
+      setSize(cfg.width, cfg.height, cfg.displayAspect);
+      configured = true;
+    },
     onInput: (e) => input.apply(e),
     onCaptureReady: params.get("loop") === "raf" ? undefined : () => frame(),
   }).catch((err) => { console.error(err); return null; });
@@ -72,6 +77,9 @@ export async function runApp(build: (renderer: THREE.WebGLRenderer) => AppScene)
     const start = performance.now();
     let dt = Math.min(0.1, (start - last) / 1000);
     last = start;
+    // A browser animation tick can beat the host's config message. Don't let
+    // that wall-clock delta leak into the first frame of a lockstep run.
+    if (bridge?.active && !configured) return;
     if (fixedDt > 0) {
       // Lockstep: time only moves when this frame will be captured, so frame i is the same on every run.
       if (!bridge?.canCapture() || (app.ready && !app.ready())) return;
