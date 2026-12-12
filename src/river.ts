@@ -10,6 +10,14 @@ export function riverPath(file?: string) {
   return resolved;
 }
 
+// The forest layout is specific to the bundled build. Keep external games
+// on their own implementation and record the choice with the scene parameters.
+export function riverParams(params: Record<string, string>, customFile?: string): Record<string, string> {
+  const treeLod = params.treeLod ?? (customFile === undefined ? "blend" : "original");
+  if (treeLod !== "blend" && treeLod !== "original") throw new Error("river treeLod must be blend or original");
+  return { ...params, treeLod };
+}
+
 export function riverSource(file: string) {
   const source = fs.readFileSync(file, "utf8");
   if (!/<head\b[^>]*>/i.test(source) || !source.includes("window.__app") || !source.includes("setQuality"))

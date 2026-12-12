@@ -105,7 +105,10 @@ To switch between Cellshade and Rasterminal with `b`, follow the [comparison set
 Use WASD or the arrow keys to steer, drag to look around and scroll to zoom. Press `i` to
 hide the status line. For a lighter workload, try `--font-size 1.5` or `--font-size 2` in Fast.
 
-Use `--html PATH` to try another build of the same game with the [River adapter](examples/river/main.ts).
+The [River adapter](examples/river/main.ts) blends the bundled game's tree models as you
+move, so branches change gradually with distance. Add `--param treeLod=original` to
+compare the game's abrupt transitions. Other builds supplied with `--html PATH` keep
+their own tree rendering by default.
 For your own Three.js scene, see [adding a scene](docs/rendering.md#adding-a-scene).
 
 ## How the picture becomes text

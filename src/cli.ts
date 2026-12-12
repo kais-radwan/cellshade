@@ -6,7 +6,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import type { BackendName } from "./session";
 import type { Sampling } from "./backends/octant";
-import { riverPath } from "./river";
+import { riverParams, riverPath } from "./river";
 import { softwareRenderer } from "./protocol";
 
 // Load the host synchronously. Bun 1.3.8 intermittently stalls one of its
@@ -224,8 +224,9 @@ async function main() {
     console.log(host.url.replace(/\?token=.*/, ""));
     return new Promise<void>(() => {});
   }
-  const pageParams = Object.fromEntries((a.param ?? []).map((kv) => kv.split("=", 2) as [string, string]));
+  let pageParams = Object.fromEntries((a.param ?? []).map((kv) => kv.split("=", 2) as [string, string]));
   if (htmlFile) {
+    pageParams = riverParams(pageParams, a.html);
     if (pageParams.loop) throw new Error("The river adapter already schedules frames on credit. Omit --param loop.");
     if ("hour" in pageParams && (!pageParams.hour || !(+pageParams.hour >= 0 && +pageParams.hour < 24)))
       throw new Error("river hour must be in [0, 24)");

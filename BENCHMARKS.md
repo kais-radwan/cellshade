@@ -240,8 +240,8 @@ bun run bench:chromium --scene world --param frameWorker=1
 - At font size 1 the scene is 1920 × 1064 pixels. Fast reserves 16 pixels for its status
   line and draws 960 × 266 truecolour octants, with one pixel per dot, zero tolerance
   and pacing off. Both sides use the automatic camera. The standalone River HTML is
-  served intact. Its public quality control locks the same render scale and MSAA as
-  the adapter. An ordinary browser session may reduce its resolution under load.
+  served intact. The observer and adapter set the same render scale, MSAA and
+  tree transitions. An ordinary browser session may reduce its resolution under load.
 - Each side waits for real scene draws and four seconds of warm-up, then measures
   at least twelve seconds. The second pair reverses order. Both runs advance in real
   time, so individual camera positions and simulation steps can differ. Each window
@@ -606,7 +606,10 @@ bun run bench:streams --baseline "$base" --timings --exact-ansi --out .logs/scal
 
 The [bundled game](examples/river/index.html) matches the `htmlSha256` in the
 [reference runs](benchmarks/river-octants.json). If you supply a different build with
-`--html PATH`, compare `workload.htmlSha256` before comparing results.
+`--html PATH`, compare `workload.htmlSha256` before comparing results. Also check
+`workload.params.treeLod`. Both sides now use `blend` for the bundled game. Use
+`--param treeLod=original` to reproduce the tree transitions in older runs that
+omitted this parameter.
 
 To check the current size 1.5 build on a 1920×1080 display, look for a 640×177 grid.
 The HUD counts writes in the last second. The report averages the rate after warm-up.

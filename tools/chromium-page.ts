@@ -1,10 +1,11 @@
 // Runs in the parent of a normal, same-origin scene. No terminal token, GPU
 // fitter, control socket, adapted animation loop or per-frame readback.
 import type { BrowserConfig } from "./chromium-bench";
+import { blendRiverForest, type RiverForest } from "../examples/river/forest";
 
 interface SceneWindow extends Window {
   __sceneDraws?: { canvas: HTMLCanvasElement; frames: number };
-  __app?: {
+  __app?: RiverForest & {
     ready: boolean; lastInfo: object; renderer: { domElement: HTMLCanvasElement };
     setHour(h: number): void; setQuality(q: number): void;
   };
@@ -54,6 +55,7 @@ async function observe() {
         // The standalone build has public controls for its adaptive scale and time of day.
         app!.setQuality(cfg.params.msaa === "4" ? 0 : 1);
         if (cfg.params.hour !== undefined) app!.setHour(Number(cfg.params.hour));
+        if (cfg.params.treeLod === "blend") blendRiverForest(app!);
       }
       const canvas = cfg.html ? app!.renderer.domElement : scene!.canvas;
       gl = canvas.getContext("webgl2");

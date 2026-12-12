@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { benchmarkBundle, chromiumFlags, sceneAsset } from "../src/host";
-import { riverPath, riverSource } from "../src/river";
+import { riverParams, riverPath, riverSource } from "../src/river";
 import { buildBenchmarkScene, hostLoad, metadata, streamDigest } from "./bench-util";
 import { browserTiming, checkFast, comparePair, summarizePairs, type BrowserConfig, type BrowserSample, type FastSample } from "./chromium-bench";
 
@@ -69,8 +69,9 @@ if (!process.env.TT_BENCH_DISPLAY) {
 const logDir = path.join(root, ".logs", "chromium-" + process.pid);
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.mkdirSync(logDir, { recursive: true });
-const page = new Bun.Transpiler({ loader: "ts", target: "browser" }).transformSync(
-  fs.readFileSync(path.join(import.meta.dir, "chromium-page.ts"), "utf8"));
+const observer = await Bun.build({ entrypoints: [path.join(import.meta.dir, "chromium-page.ts")], target: "browser" });
+if (!observer.success) throw new Error(observer.logs.join("\n"));
+const page = await observer.outputs[0].text();
 const width = Math.floor(1920 / (2 * size)) * 2;
 const height = Math.floor((1080 - 16) / (4 * size)) * 4;
 
@@ -161,7 +162,7 @@ for (const scene of scenes) {
   const htmlFile = scene === "river" ? riverPath(a.html) : undefined;
   const cfg: BrowserConfig = {
     width, height, durationMs: seconds * 1000, warmupMs: warmup * 1000, html: !!htmlFile,
-    params: htmlFile ? { hour: "17.8", ...provided } : { compareChromium: "1", ...provided },
+    params: htmlFile ? riverParams({ hour: "17.8", ...provided }, a.html) : { compareChromium: "1", ...provided },
   };
   const html = htmlFile && riverSource(htmlFile);
   const hash = html ? streamDigest([Buffer.from(html)]) : buildBenchmarkScene(scene);

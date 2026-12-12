@@ -2,13 +2,13 @@
 // every simulation step, camera, effect and render pass, including VHS.
 import type * as THREE from "three";
 import type { TerminalBridge, TerminalConfig, TerminalInputEvent } from "../../src/sdk/bridge";
+import { blendRiverForest, type RiverForest } from "./forest";
 
-interface River {
+interface River extends RiverForest {
   renderer: THREE.WebGLRenderer;
   camera: THREE.PerspectiveCamera;
   pipeline: { setSize(w: number, h: number): void };
   res: THREE.Vector2;
-  THREE: typeof THREE;
   setQuality(level: number): void;
   setHour(hour: number): void;
 }
@@ -37,6 +37,7 @@ async function attach(app: River, frame: FrameRequestCallback) {
   // adaptive resize cannot change the drawing buffer under an in-flight PBO.
   app.setQuality(params.get("msaa") === "4" ? 0 : 1);
   if (params.has("hour")) app.setHour(Number(params.get("hour")));
+  if (params.get("treeLod") === "blend") blendRiverForest(app);
   let fixedDt = 0, paused = false;
   function resize(cfg: TerminalConfig) {
     fixedDt = cfg.fixedDt;
