@@ -133,20 +133,47 @@ Worker glyph tiers are `blocks`, `sextants`, `octants` and `full`. Fast supports
 
 ### Comparing River renderers
 
-These commands use the [bundled River game](../README.md#river) and require the
-[comparison build tools](../BENCHMARKS.md#3d-to-ansi). Both runs use a single game instance
-and the same Fast window. The adapter only enables Rasterminal's Unicode half-block output.
+To try the [README comparison](../README.md#cellshade), set up the
+[Fast terminal](../README.md#fast-terminal) and build the Rasterminal adapter once.
+The build needs `curl`, `tar`, a C compiler and a C++17 compiler.
 
 ```sh
 scripts/setup-bench.sh blocks
-bun run demo --scene river --angle vulkan --term fast --font-size 2 --backend rasterminal,octant
-bun run demo --scene river --angle vulkan --term fast --font-size 2 --backend rasterminal,half-block --ss 1
 ```
 
-Press `b` to switch. The status line is amber for Rasterminal, violet for Cellshade octants
-and teal for Cellshade half-blocks. Press `q` for separate timings. At 480 × 133 cells the first
-command compares 480 × 266 half-block input with 960 × 532 octant input. The second uses
-480 × 266 input on both sides. For identical source frames, use the
+Run either command below. Press `b` to switch renderers in the same game, `i` to hide the
+status line and `q` to quit and see separate timings.
+
+```sh
+bun run river --term fast --angle vulkan --font-size 1 --param hour=17.8 --backend octant,rasterminal
+bun run river --term fast --angle vulkan --font-size 1.5 --param hour=17.8 --backend octant,rasterminal
+```
+
+In the video, River runs in Chromium on both sides. Fast draws Cellshade's ANSI octants on
+the left and [Rasterminal's truecolour Unicode half-blocks](../BENCHMARKS.md#river-encoder-comparison)
+on the right. Both use the same terminal grid. Octants sample 2 × 4 positions per cell and
+half-blocks sample 1 × 2, so the game renders at different resolutions.
+
+| Font size | Cells in Fast at 1920 × 1080 | Cellshade input | Rasterminal input |
+|---:|---:|---:|---:|
+| 1 | 960 × 266 | 1920 × 1064 | 960 × 532 |
+| 1.5 | 640 × 177 | 1280 × 708 | 640 × 354 |
+
+Each take uses the first 360 simulation steps from `bench --frames` at 1/60 second per step.
+The MP4 shows every second frame and the README loop shows every third frame. The top row
+shows Fast's output after ANSI decoding, with the status line cropped out. The lower row
+enlarges the same 240 × 90 pixel area on each side by 8× using nearest-neighbour scaling.
+For wall-clock timings, see the [live River benchmarks](../BENCHMARKS.md#live-river-octants).
+
+This command uses half-blocks on both sides. At 480 × 133 cells, both encoders receive
+480 × 266 pixels.
+
+```sh
+bun run river --term fast --angle vulkan --font-size 2 --backend rasterminal,half-block --ss 1
+```
+
+The status line is amber for Rasterminal, violet for Cellshade octants and teal for
+Cellshade half-blocks. For identical source frames, use the
 [recorded encoder comparison](../BENCHMARKS.md#river-encoder-comparison).
 
 ## Frame pipeline

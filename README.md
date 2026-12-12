@@ -1,13 +1,21 @@
 # Cellshade
 
+<a href="docs/river-comparison.mp4?raw=1">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/river-still.webp">
+    <img src="docs/river-comparison.webp" alt="River at sunset in Fast. Cellshade octants on the left and Rasterminal Unicode half-blocks on the right, with matching 8× views of the boat’s lantern below. Download the 4K video.">
+  </picture>
+</a>
+
+[Download the 4K MP4 (12 s, 28 MB)](docs/river-comparison.mp4?raw=1) · [Try the comparison](docs/rendering.md#comparing-river-renderers) · [Live benchmarks](BENCHMARKS.md#live-river-octants)
+
+*Watch the pole sweep past the lantern. Both sides replay the same six seconds of [River](#river)
+in the Fast terminal, first at font size **1**, then **1.5**. Each pair uses the same grid and
+fixed time steps.*
+
 **Real-time Three.js in your terminal.** Cellshade draws each frame with Unicode characters
 and ANSI colours. Walk through a scene, orbit a model or switch renderers while it runs.
 Every terminal mode is text-only, with no Sixel, Kitty graphics or image extensions.
-
-![A boat heads towards an arched bridge between flowering trees at sunset, rendered in Cellshade's Fast terminal](docs/river.png)
-
-*The Fast terminal drew this sunset with 255,360 characters (960 × 266 cells).
-Run the bundled [River game](#river) with `bun run river`.*
 
 ## Quick start
 
@@ -23,7 +31,7 @@ bun run river
 
 River builds the terrain and compiles shaders at startup. On a busy machine this can take
 over a minute. The boat starts moving automatically. Press `q` to quit.
-See [River](#river) for the sunset settings from the cover.
+See [River](#river) for the sunset settings from the video.
 
 ### Courtyard
 
@@ -85,11 +93,14 @@ are separate downloads.
 
 `bun run river` is shorthand for `bun run demo --scene river`. The [game](examples/river/index.html)
 includes its textures and Three.js in one HTML file. No separate build or asset download is needed.
-For the sunset lighting and cell size in the screenshot, use the [Fast terminal](#fast-terminal).
+To match the first half of the video, use the [Fast terminal](#fast-terminal) at sunset.
 
 ```sh
 bun run river --term fast --angle vulkan --font-size 1 --param hour=17.8
 ```
+
+The [full-resolution sunset screenshot](docs/river.png) shows 255,360 characters (960 × 266 cells).
+To switch between Cellshade and Rasterminal with `b`, follow the [comparison setup](docs/rendering.md#comparing-river-renderers).
 
 Use WASD or the arrow keys to steer, drag to look around and scroll to zoom. Press `i` to
 hide the status line. For a lighter workload, try `--font-size 1.5` or `--font-size 2` in Fast.
