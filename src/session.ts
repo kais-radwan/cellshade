@@ -8,6 +8,7 @@ import { OctantBackend, type Sampling } from "./backends/octant";
 import type { Backend, GridSpec } from "./backends/types";
 import { WorkerBackend } from "./backends/worker";
 import { PageHost } from "./host";
+import { FrameDecoder } from "./frameDecoder";
 import { FORMAT_OCTANT_CELLS, FORMAT_RGBA8_BOTTOM_UP, FRAME_HEADER_BYTES, readFrameHeader, type FrameHeader, type TerminalInputEvent } from "./protocol";
 import { describeCaps, headlessCaps, type DisplayCaps } from "./caps";
 import { Pacer } from "./pacing";
@@ -74,6 +75,9 @@ export class Session {
   private capture = { w: 0, h: 0 }; // size the app renders at
   private frame = { w: 0, h: 0, format: FORMAT_RGBA8_BOTTOM_UP }; // what crosses the WebSocket
   private slot: Pending | null = null;
+  private decoder = new FrameDecoder();
+  private deltaFrames = 0;
+  private wireBytes = 0;
   private busy = false;
   private regridPending = false;
   private clearScreen = true;
@@ -257,6 +261,7 @@ export class Session {
     this.generation++;
     if (this.resizeStartedAt) this.resizeTargetGen = this.generation;
     this.slot = null;
+    this.decoder.reset();
     this.lastConvertMs = Infinity;
     if (this.creditTimer) { clearTimeout(this.creditTimer); this.creditTimer = null; }
     this.credits.length = 0; // the page drops its credits on the new config
@@ -278,6 +283,7 @@ export class Session {
       // Monochrome re-dithers the sub-cells on the host, so it wants the most faithful 2-colour fit.
       glyphMask: glyphMask(this.display.color === "mono" ? "octant" : this.display.glyphs),
       sampleGrid: oc?.sampleGrid,
+      cellDeltas: !!oc && process.env.TT_DELTA !== "0",
     });
     this.grantCredit();
   }
@@ -312,11 +318,14 @@ export class Session {
   private onFrame(buf: Uint8Array) {
     const recvAt = now();
     let h: FrameHeader;
-    try { h = readFrameHeader(buf); } catch (e) { this.errors.push(String(e)); return; }
+    try { h = readFrameHeader(buf); } catch (e) { this.fatal(String(e)); return; }
     this.received++;
+    this.wireBytes += buf.byteLength;
+    if (h.delta) this.deltaFrames++;
     if (h.generation !== this.generation || h.format !== this.frame.format || h.width !== this.frame.w || h.height !== this.frame.h) {
       this.stale++; return;
     }
+    try { buf = this.decoder.decode(buf, h); } catch (e) { this.fatal(String(e)); return; }
     const sent = this.credits.shift();
     if (sent !== undefined) {
       const lat = recvAt - sent;
@@ -514,6 +523,7 @@ export class Session {
       display: { color: this.display.color, glyphs: this.display.glyphs, terminal: this.display.terminal, sync: this.display.sync, palette: this.display.paletteSource, reasons: this.display.reasons },
       pacing: { enabled: this.pacer.enabled, level: this.pacer.level, duty: round(this.pacer.duty), bytesPerSec: Math.round(this.pacer.rate), changes: this.paceLog },
       frames: { received: this.received, emitted: this.samples.length, droppedNewestWins: this.dropped, staleGeneration: this.stale },
+      transport: { deltaFrames: this.deltaFrames, bytesPerFrame: Math.round(this.wireBytes / Math.max(1, this.received)) },
       emittedFps: round(span > 0 ? (s.length - 1) / span : 0),
       ms: {
         pageRender: dist(col("page")), readback: dist(col("readback")), transfer: dist(col("transfer")),

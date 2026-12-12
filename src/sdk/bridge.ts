@@ -7,6 +7,7 @@ import {
   FORMAT_OCTANT_CELLS, FORMAT_RGBA8_BOTTOM_UP, FRAME_HEADER_BYTES, writeFrameHeader, type HostToPage, type TerminalInputEvent,
 } from "../protocol";
 import { OctantFitter } from "./octant";
+import { FramePacket } from "./packet";
 
 export type { TerminalInputEvent };
 
@@ -80,7 +81,8 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   // into its own pixel-pack buffer.
   const MAX_INFLIGHT = 2;
   let pbos: { buf: WebGLBuffer; bytes: number; busy: boolean }[] = [];
-  let message: ArrayBuffer | null = null;
+  const packet = new FramePacket();
+  let cellDeltas = false;
   type Inflight = { sync: WebGLSync; pbo: (typeof pbos)[0]; w: number; h: number; gen: number; t0: number; renderMs: number; seq: number; format: number };
   const inflight: Inflight[] = []; // oldest first
   let fitter: OctantFitter | null = null;
@@ -97,6 +99,8 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
     if (m.t === "credit") { credits = Math.min(MAX_INFLIGHT, credits + 1); kickLoop(); }
     else if (m.t === "config") {
       generation = m.generation;
+      packet.reset();
+      cellDeltas = !!m.cellDeltas && m.mode === "octant";
       credits = 0; // the host grants fresh credits for the new generation
       cfg = {
         width: m.width, height: m.height, autopilot: m.autopilot, scene: m.scene, mode: m.mode, cols: m.cols, rows: m.rows,
@@ -140,13 +144,16 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
       pollStart = performance.now();
       if (st === gl.WAIT_FAILED || f.gen !== generation || ws.readyState !== WebSocket.OPEN) continue;
       const bytes = f.w * f.h * 4;
-      if (!message || message.byteLength !== FRAME_HEADER_BYTES + bytes) message = new ArrayBuffer(FRAME_HEADER_BYTES + bytes);
+      const pixels = packet.pixels(bytes, cellDeltas);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.pbo.buf);
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, new Uint8Array(message, FRAME_HEADER_BYTES, bytes));
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels);
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      writeFrameHeader(new DataView(message, 0, FRAME_HEADER_BYTES), {
+      const readbackMs = epoch() - f.t0;
+      const message = packet.finish();
+      writeFrameHeader(new DataView(message.buffer, message.byteOffset, FRAME_HEADER_BYTES), {
+        delta: message.byteLength !== FRAME_HEADER_BYTES + bytes,
         format: f.format, generation: f.gen, frameId: ++frameId, captureTime: f.t0, width: f.w, height: f.h, stride: f.w * 4,
-        renderMs: f.renderMs, readbackMs: epoch() - f.t0, inputSeq: f.seq,
+        renderMs: f.renderMs, readbackMs, inputSeq: f.seq,
       });
       ws.send(message); // copies: the buffer is free for the next frame
       stats.sent++;

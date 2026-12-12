@@ -32,6 +32,22 @@ bun src/cli.ts serve                   # the same app in a normal browser tab
 Use WASD to move, Shift to run, drag or arrows to look, b to cycle backends, p to pause, i to toggle the HUD,
 r to repaint and q/Esc to quit. If Vulkan is unavailable, omit `--angle vulkan` to use Chromium's default.
 
+### Trying other scenes
+
+The glTF viewer loads `.glb` files from `.eval/assets/`. This directory is local and excluded from Git.
+With these models present, you can try each one directly.
+
+```bash
+bun src/cli.ts demo --angle vulkan --term fast --scene gltf --autopilot  # LittlestTokyo.glb
+bun src/cli.ts demo --angle vulkan --term fast --scene gltf --param model=RobotExpressive.glb
+bun src/cli.ts demo --angle vulkan --term fast --scene gltf --param model=ferrari.glb
+bun src/cli.ts demo --angle vulkan --term fast --scene gltf --param model=collision-world.glb
+```
+
+For manual control, omit `--autopilot`. Drag or use A/D to orbit and W/S to zoom. The camera fits its
+depth range to the model as you zoom. This reduces flicker where nearby surfaces overlap in large scenes
+such as Littlest Tokyo. The calibration card runs without model files using `--scene calibration`.
+
 ### Exact colour and the fast terminal
 
 The default is **`--pace off --tolerance 0`**. In truecolor mode, the encoder preserves the visible RGB values
@@ -57,6 +73,13 @@ when the host has room for a frame. At a single pixel per sample, one Oklab ligh
 ends of the sample's lightness range, saving a render target. The host compares fitted cells in batches,
 skips unchanged ones and writes exact-colour runs in one pass. On a regular terminal it groups each
 synchronized update into an ordered vectored write.
+
+For large octant frames, the browser compares adjacent pairs of cells with the previous GPU readback.
+It sends a bit mask and the changed pairs to Bun over the local WebSocket. Bun reconstructs every frame
+before deciding which to present. A resize or backend change starts with a full frame. Small frames,
+incompressible data and browsers without WebAssembly SIMD use the full message format. The terminal
+still gets only UTF-8 and ANSI. The included WebAssembly module is built from `src/sdk/pack.c`.
+Set `TT_DELTA=0` to compare full messages, and check `transport.bytesPerFrame` in the benchmark report.
 
 ### Replaying motion
 

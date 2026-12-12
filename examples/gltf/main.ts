@@ -60,6 +60,18 @@ runApp((renderer) => {
       if (input.has("KeyS", "ArrowDown")) dist *= 1 + dt;
       if (input.has("KeyA", "ArrowLeft")) yaw += dt;
       if (input.has("KeyD", "ArrowRight")) yaw -= dt;
+      // Fit the depth range to the orbit. With Tokyo's radius of ~445, a
+      // fixed near plane of 0.05 leaves about one world unit per depth step
+      // at the centre, causing nearby surfaces to flicker as the camera turns.
+      // Leave room for animated parts and for zooming inside the model.
+      const extent = 1.3 * radius;
+      const near = Math.max(radius * 0.0001, dist - extent);
+      const far = dist + extent;
+      if (near > 0 && far > near && (camera.near !== near || camera.far !== far)) {
+        camera.near = near;
+        camera.far = far;
+        camera.updateProjectionMatrix();
+      }
       camera.position.set(
         center.x + Math.sin(yaw) * Math.cos(pitch) * dist, center.y + Math.sin(pitch) * dist, center.z + Math.cos(yaw) * Math.cos(pitch) * dist);
       camera.lookAt(center);

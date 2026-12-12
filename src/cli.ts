@@ -48,7 +48,8 @@ const { values: a, positionals } = parseArgs({
 const cmd = positionals[0] ?? "demo";
 const usage = `three-terminal — Three.js scenes rendered as UTF-8 text + 24-bit ANSI
 
-  three-terminal demo  [--scene world|calibration] [--backend octant|half-block|glyph-fit|aniterm[,..]] [--grid 120x34]
+  three-terminal demo  [--scene world|calibration|gltf] [--backend octant|half-block|glyph-fit|aniterm[,..]] [--grid 120x34]
+  three-terminal demo --scene gltf [--param model=LittlestTokyo.glb] [--autopilot]  (files under .eval/assets/)
   three-terminal bench [--scene world] [--backend ..] [--grid 160x45] [--seconds 10] [--sink]
   three-terminal serve [--scene world]       (same app in a normal browser tab, for comparison)
   three-terminal capture --scene world --out DIR [--param model=x.glb] [--grid 160x40] [--raster 8x16] [--frames 24]
