@@ -2,7 +2,7 @@
 // .cache/ (keyed by the source hash) and bound with bun:ffi. Returns null, and the caller keeps its JS passes, when
 // there is no compiler, the build fails, or TT_NATIVE=0.
 import { dlopen, FFIType } from "bun:ffi";
-import { compileLibrary } from "../native";
+import { compileThreaded } from "../native";
 import path from "node:path";
 
 const SRC = path.join(import.meta.dir, "native", "encode.c");
@@ -23,7 +23,7 @@ export function nativeEncoder(): NativeEncoder | null {
   cached = null;
   if (process.env.TT_NATIVE === "0") { nativeStatus = "disabled (TT_NATIVE=0)"; return null; }
   try {
-    cached = dlopen(compileLibrary(SRC), SYMBOLS).symbols;
+    cached = dlopen(compileThreaded(SRC), SYMBOLS).symbols;
     nativeStatus = "native";
   } catch (e) {
     nativeStatus = `unavailable: ${String(e).slice(0, 200)}`;

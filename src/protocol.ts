@@ -33,6 +33,11 @@ export const FRAME_HEADER_BYTES = 48;
 export const MIN_DELTA_BYTES = 64 * 1024; // smaller frames go directly to the socket
 export const MAX_FRAME_PIXELS = 4096 * 2304; // hard bound on accepted frame size
 
+/** Renderer string sent in the browser's hello message. */
+export function softwareRenderer(gl: string) {
+  return /swiftshader|llvmpipe|software/i.test(gl);
+}
+
 export interface FrameHeader {
   format: number;
   delta?: boolean;

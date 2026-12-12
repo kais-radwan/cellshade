@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-12",
+  "baseline": "3b76bc6675bc7f111184f56edad4316aa43cfc32",
+  "updatedSourceSha256": "cd1bac25a13d336fe3f666124ce9eed62a80b0ad3d5d9eba0fe0cdef734599f1",
+  "sourceHashMethod": "SHA-256 of sha256sum lines for sorted files under examples and src (LC_ALL=C)",
+  "environment": "Linux x86-64, i7-1185G7 on battery, Iris Xe, Bun 1.3.8, Chromium ANGLE Vulkan",
+  "gl": "ANGLE (Intel, Vulkan 1.4.354 (Intel(R) Iris(R) Xe Graphics (TGL GT2) (0x00009A49)), Intel open-source Mesa driver)",
+  "live": {
+    "setup": "Private Weston headless GL 1920x1080, Fast, size 1, truecolor octants, dots, 960x266 cells, 1920x1064 capture, 120 FPS cap, 8 seconds per run, zero tolerance, pacing off, default credits. Tokyo is LittlestTokyo.glb. River uses hour=17.8.",
+    "htmlSha256": "2391e28bf7f2cbb496383f5d209eac111de1c1d71bee63cbe40f80a5fbc8451e",
+    "runs": [
+      {"scene": "world", "build": "baseline", "fps": 64.66, "emitted": 483, "dropped": 0, "warmup": 30, "cpuPressurePct": 2.81, "captureToTerminalMs": [27.42, 32.3], "encodeP50Ms": 2.72, "writeP50Ms": 3.22},
+      {"scene": "world", "build": "updated", "fps": 74.68, "emitted": 408, "dropped": 0, "warmup": 30, "cpuPressurePct": 3.1, "captureToTerminalMs": [23.43, 29.71], "encodeP50Ms": 2.48, "writeP50Ms": 1.95},
+      {"scene": "tokyo", "build": "updated", "fps": 56.05, "emitted": 402, "dropped": 0, "warmup": 30, "cpuPressurePct": 3.73, "captureToTerminalMs": [30.28, 38.74], "encodeP50Ms": 2.59, "writeP50Ms": 3.24},
+      {"scene": "tokyo", "build": "baseline", "fps": 58.77, "emitted": 419, "dropped": 0, "warmup": 30, "cpuPressurePct": 2.51, "captureToTerminalMs": [29.94, 35.52], "encodeP50Ms": 2.48, "writeP50Ms": 3.48},
+      {"scene": "river", "build": "baseline", "fps": 20.12, "emitted": 163, "dropped": 0, "warmup": 30, "cpuPressurePct": 3.05, "captureToTerminalMs": [99, 133.76], "encodeP50Ms": 4.38, "writeP50Ms": 5.68},
+      {"scene": "river", "build": "updated", "fps": 21.72, "emitted": 175, "dropped": 0, "warmup": 30, "cpuPressurePct": 1.25, "captureToTerminalMs": [87.99, 117.02], "encodeP50Ms": 3.55, "writeP50Ms": 3.66},
+      {"scene": "tokyo", "build": "baseline", "fps": 59.71, "emitted": 425, "dropped": 0, "warmup": 30, "cpuPressurePct": 2.37, "captureToTerminalMs": [29.72, 34.2], "encodeP50Ms": 2.55, "writeP50Ms": 3.46},
+      {"scene": "tokyo", "build": "updated", "fps": 60.65, "emitted": 434, "dropped": 0, "warmup": 30, "cpuPressurePct": 4.09, "captureToTerminalMs": [28.45, 33.85], "encodeP50Ms": 2.66, "writeP50Ms": 3.2},
+      {"scene": "world", "build": "updated", "fps": 79.34, "emitted": 595, "dropped": 0, "warmup": 30, "cpuPressurePct": 2.79, "captureToTerminalMs": [22.51, 27.52], "encodeP50Ms": 2.41, "writeP50Ms": 1.89},
+      {"scene": "world", "build": "baseline", "fps": 77.79, "emitted": 575, "dropped": 0, "warmup": 30, "cpuPressurePct": 2.15, "captureToTerminalMs": [23.32, 27.27], "encodeP50Ms": 2.24, "writeP50Ms": 2.23}
+    ],
+    "captureToTerminalMs": "[p50,p95] per run"
+  },
+  "gpu": {
+    "setup": "Fitted RGBA8 cell buffers compared byte for byte after running both fitters on each framebuffer in alternating order. Timings are mean GPU glyph search times in frames 61-120. At 960x266 use dots, 1 pixel per sample. Calibration used fine and legacy13. Synthetic varied contrast, simplicity and hysteresis.",
+    "comparisons": [
+      {"scene": "world", "grid": "960x266", "identicalFrames": 130, "baselineFitMs": 1.35, "updatedFitMs": 0.98},
+      {"scene": "tokyo", "grid": "960x266", "identicalFrames": 128, "baselineFitMs": 1.2, "updatedFitMs": 0.75},
+      {"scene": "river", "grid": "960x266", "identicalFrames": 128, "baselineFitMs": 1.16, "updatedFitMs": 1.13, "gameMs": 40.91},
+      {"scene": "calibration", "grid": "227x73", "identicalFrames": 41},
+      {"scene": "synthetic", "grid": "197x61", "identicalFrames": 80}
+    ]
+  },
+  "replay": {
+    "setup": "Two runs of bench:streams, alternating which build goes first per frame. Each value is the median wall time to encode and parse Fast ANSI, excluding the first two frames, transfer and verification. Both outputs and both parsed grids compared byte for byte on every frame in regular and Fast modes. Recording hashes are in octant-streams.json.",
+    "exactAnsi": true,
+    "recordings": [
+      {"name": "auto-1219x315", "grid": "1219x315", "frames": 70, "baselineMs": [5.5868, 6.7883], "updatedMs": [3.6556, 5.9775]},
+      {"name": "river-960x266", "grid": "960x266", "frames": 150, "baselineMs": [6.4889, 6.6374], "updatedMs": [4.1384, 4.6584]},
+      {"name": "stream-calibration", "grid": "640x177", "frames": 72, "baselineMs": [0.1271, 0.1168], "updatedMs": [0.12, 0.1136]},
+      {"name": "stream-collision", "grid": "640x177", "frames": 72, "baselineMs": [0.5696, 0.5252], "updatedMs": [0.5831, 0.5327]},
+      {"name": "stream-ferrari", "grid": "640x177", "frames": 72, "baselineMs": [0.5495, 0.543], "updatedMs": [0.5847, 0.5761]},
+      {"name": "stream-fine", "grid": "192x54", "frames": 72, "baselineMs": [0.0961, 0.1012], "updatedMs": [0.0975, 0.1052]},
+      {"name": "stream-knot", "grid": "640x177", "frames": 72, "baselineMs": [0.1697, 0.1648], "updatedMs": [0.1779, 0.1655]},
+      {"name": "stream-robot", "grid": "640x177", "frames": 72, "baselineMs": [0.4316, 0.442], "updatedMs": [0.4341, 0.4385]},
+      {"name": "stream-tokyo", "grid": "640x177", "frames": 72, "baselineMs": [0.9463, 0.9425], "updatedMs": [0.9614, 0.9557]},
+      {"name": "stream-world", "grid": "640x177", "frames": 72, "baselineMs": [1.2671, 1.2627], "updatedMs": [1.2771, 1.2949]},
+      {"name": "yaw-1219x315", "grid": "1219x315", "frames": 70, "baselineMs": [5.4389, 5.6429], "updatedMs": [2.8807, 3.2092]},
+      {"name": "late-1", "grid": "960x266", "frames": 72, "baselineMs": [6.1354, 6.9859], "updatedMs": [3.6039, 4.494]},
+      {"name": "late-1.5", "grid": "640x177", "frames": 72, "baselineMs": [2.7607, 2.9541], "updatedMs": [1.6434, 1.8294]},
+      {"name": "late-2", "grid": "480x133", "frames": 72, "baselineMs": [1.5722, 1.627], "updatedMs": [1.178, 1.2606]}
+    ]
+  }
+}

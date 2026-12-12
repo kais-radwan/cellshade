@@ -7,11 +7,14 @@ import { parseArgs } from "node:util";
 import type { GridSpec } from "../src/backends/types";
 import { headlessCaps } from "../src/caps";
 import { FORMAT_OCTANT_CELLS } from "../src/protocol";
+import { median } from "./bench-util";
 import { PacketReplay } from "./packet-replay";
 import { verifyCells } from "./verify_cells";
 
 const { values, positionals } = parseArgs({ allowPositionals: true,
-  options: { baseline: { type: "string" }, out: { type: "string" } } });
+  options: { baseline: { type: "string" }, out: { type: "string" },
+    timings: { type: "boolean" }, "exact-ansi": { type: "boolean" } } });
+if (values["exact-ansi"] && !values.baseline) throw new Error("--exact-ansi requires --baseline");
 const root = path.resolve(import.meta.dir, "..");
 const dumps = path.join(root, ".eval/dumps");
 function recordings() {
@@ -44,16 +47,32 @@ function build(dir: string) {
       const screen = new AnsiScreen(grid.cols + grid.left, grid.rows + grid.top);
       return { encoder, screen, bytes: 0 };
     }));
+    const output: Uint8Array[] = [];
+    const encode: number[] = [], parse: number[] = [], total: number[] = [];
     return {
-      async add(px: Uint8Array) {
+      async add(px: Uint8Array, i: number) {
         const decoded = packet.frame(px, { width: 2 * grid.cols, height: grid.rows });
-        for (const d of displays) {
+        for (const [j, d] of displays.entries()) {
+          const time = values.timings && j === 1 && i >= 2;
+          const start = time ? performance.now() : 0;
           const { ansi } = await d.encoder.render(decoded, 2 * grid.cols, grid.rows);
-          d.bytes += ansi.length;
+          const middle = time ? performance.now() : 0;
           d.screen.write(ansi);
+          if (time) {
+            const end = performance.now();
+            encode.push(middle - start);
+            parse.push(end - middle);
+            total.push(end - start);
+          }
+          d.bytes += ansi.length;
+          output[j] = ansi;
           verifyCells(px, d.screen, grid);
         }
       },
+      displays, output,
+      timing: () => ({
+        encode: +median(encode).toFixed(4), parse: +median(parse).toFixed(4), total: +median(total).toFixed(4),
+      }),
       totals: () => ({ wire: packet.wireBytes, regular: displays[0].bytes, fast: displays[1].bytes }),
     };
   };
@@ -77,8 +96,17 @@ for (const dir of dirs) {
     hash.update(px);
     try {
       pairs.frame(px, grid);
-      await old?.add(px);
-      await now.add(px);
+      // Alternate which build goes first. Compare while the encoders' output
+      // buffers still hold this frame, outside the measured interval.
+      const builds = values.timings && i % 2 ? [now, old] : [old, now];
+      for (const build of builds) await build?.add(px, i);
+      if (values["exact-ansi"] && old) {
+        for (const [j, display] of now.displays.entries()) {
+          if (Buffer.compare(old.output[j], now.output[j])) throw new Error("ANSI bytes differ");
+          const a = old.displays[j].screen.cells, b = display.screen.cells;
+          if (Buffer.compare(new Uint8Array(a.buffer), new Uint8Array(b.buffer))) throw new Error("Parsed screens differ");
+        }
+      }
     } catch (e) { throw new Error(`${name}/${file}: ${e}`); }
   }
   const before = old?.totals(), after = now.totals();
@@ -88,7 +116,13 @@ for (const dir of dirs) {
   const size = `${grid.cols}x${grid.rows}`;
   console.log(`${name}  ${frames} frames  ${size}  verified bytes/frame`);
   console.log(`  ${old ? "Wire" : "Pairs → wire"} ${show(after.wire, before?.wire ?? pairs.wireBytes)}  Regular ANSI ${show(after.regular, before?.regular)}  Fast ANSI ${show(after.fast, before?.fast)}`);
-  results.push({ name, size, frames, fittedSha256: hash.digest("hex"), fullWire: pairs.fullBytes, pairWire: pairs.wireBytes, before, after });
+  const fastMedianMs = values.timings && frames > 2 ? { before: old?.timing(), after: now.timing() } : undefined;
+  if (fastMedianMs) {
+    const { before, after } = fastMedianMs;
+    console.log(`  Fast encode + parse median, ms  ${before ? before.total.toFixed(3) + " → " : ""}${after.total.toFixed(3)}`);
+  }
+  results.push({ name, size, frames, fittedSha256: hash.digest("hex"), fullWire: pairs.fullBytes, pairWire: pairs.wireBytes, before, after,
+    exactAnsi: values["exact-ansi"], fastMedianMs });
 }
 if (values.out) {
   fs.mkdirSync(path.dirname(values.out), { recursive: true });

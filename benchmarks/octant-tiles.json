@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-12",
+  "machine": "Same Iris Xe and ANGLE Vulkan setup as chromium.json, on AC. Comparison against the separate filter after the earlier CPU and glyph search changes in octant-scaling.json.",
+  "size": {
+    "grid": [960, 266],
+    "capture": [1920, 1064],
+    "removedRgba16fBytes": 16343040,
+    "optionalCopyBytes": 8171520,
+    "readbackBytes": 2042880
+  },
+  "live": {
+    "setup": "Private 1920x1080 Weston GL, Fast, size 1, 10 seconds, 120 FPS cap, truecolour octants at zero tolerance and pacing off. Normal browser scheduling. Reference uses --param fused=0. Tiled is the new default. These runs compare Cellshade with itself.",
+    "runs": [
+      {"scene": "world", "mode": "reference", "fps": 65.58, "emitted": 478, "dropped": 0, "cpuPressurePct": 3.18, "writeP50ms": 2.89, "captureToTerminalP50ms": 26.86},
+      {"scene": "world", "mode": "tiled", "fps": 72.19, "emitted": 684, "dropped": 0, "cpuPressurePct": 3.76, "writeP50ms": 2.72, "captureToTerminalP50ms": 24.47},
+      {"scene": "tokyo", "mode": "tiled", "fps": 56.33, "emitted": 515, "dropped": 0, "cpuPressurePct": 4.19, "writeP50ms": 3.15, "captureToTerminalP50ms": 30.39},
+      {"scene": "tokyo", "mode": "reference", "fps": 55.86, "emitted": 507, "dropped": 0, "cpuPressurePct": 5.87, "writeP50ms": 3.19, "captureToTerminalP50ms": 30.17},
+      {"scene": "river", "mode": "reference", "fps": 21.92, "emitted": 220, "dropped": 0, "cpuPressurePct": 2.11, "writeP50ms": 3.32, "captureToTerminalP50ms": 87.41},
+      {"scene": "river", "mode": "tiled", "fps": 21.92, "emitted": 221, "dropped": 0, "cpuPressurePct": 1.46, "writeP50ms": 3.21, "captureToTerminalP50ms": 87.17},
+      {"scene": "river", "mode": "tiled", "fps": 21.79, "emitted": 221, "dropped": 0, "cpuPressurePct": 1.2, "writeP50ms": 3.23, "captureToTerminalP50ms": 87.2},
+      {"scene": "river", "mode": "reference", "fps": 21.4, "emitted": 216, "dropped": 0, "cpuPressurePct": 1.53, "writeP50ms": 3.36, "captureToTerminalP50ms": 89.03},
+      {"scene": "tokyo", "mode": "reference", "fps": 53.52, "emitted": 475, "dropped": 0, "cpuPressurePct": 7.18, "writeP50ms": 3.35, "captureToTerminalP50ms": 32.2},
+      {"scene": "tokyo", "mode": "tiled", "fps": 55.24, "emitted": 503, "dropped": 0, "cpuPressurePct": 8.14, "writeP50ms": 3.14, "captureToTerminalP50ms": 31.55},
+      {"scene": "world", "mode": "tiled", "fps": 63.8, "emitted": 592, "dropped": 0, "cpuPressurePct": 16.17, "writeP50ms": 2.27, "captureToTerminalP50ms": 26.42},
+      {"scene": "world", "mode": "reference", "fps": 60.96, "emitted": 574, "dropped": 0, "cpuPressurePct": 9.92, "writeP50ms": 2.71, "captureToTerminalP50ms": 28.67}
+    ]
+  },
+  "gpu": {
+    "setup": "Both fitters run on the same frames, order alternated. All 8 bytes of every fitted cell compared on every frame. Pass timings in frames 61-120. SwiftShader figures are from testing the candidate before keeping the reference for software rendering.",
+    "runs": [
+      {"scene": "world", "driver": "Vulkan", "grid": "960x266", "capture": "1920x1064", "matches": 192, "gameMs": 4.95, "sharpenMs": 1.14, "fitMs": 0.93, "combinedMs": 1.34},
+      {"scene": "LittlestTokyo.glb", "driver": "Vulkan", "grid": "960x266", "capture": "1920x1064", "matches": 192, "gameMs": 9.11, "sharpenMs": 1.19, "fitMs": 0.69, "combinedMs": 0.87},
+      {"scene": "river", "driver": "Vulkan", "grid": "960x266", "capture": "1920x1064", "matches": 130, "gameMs": 37.61, "sharpenMs": 1.27, "fitMs": 1.07, "combinedMs": 1.45},
+      {"scene": "benchmark-knot.glb", "driver": "Vulkan", "grid": "960x266", "capture": "1920x1064", "matches": 130, "gameMs": 1.19, "sharpenMs": 1.48, "fitMs": 0.62, "combinedMs": 1.03},
+      {"scene": "calibration, fine", "driver": "Vulkan", "grid": "233x69", "capture": "932x552", "matches": 64},
+      {"scene": "world, supersampled", "driver": "Vulkan", "grid": "403x84", "capture": "1612x672", "matches": 64},
+      {"scene": "synthetic", "driver": "Vulkan", "grid": "960x266", "capture": "1920x1064", "matches": 240},
+      {"scene": "world", "driver": "OpenGL", "grid": "960x266", "capture": "1920x1064", "matches": 130, "gameMs": 3.79, "sharpenMs": 1.26, "fitMs": 0.97, "combinedMs": 1.17},
+      {"scene": "synthetic", "driver": "OpenGL", "grid": "229x65", "capture": "458x260", "matches": 84},
+      {"scene": "synthetic", "driver": "SwiftShader", "grid": "243x67", "capture": "486x268", "matches": 68},
+      {"scene": "calibration", "driver": "SwiftShader", "grid": "207x71", "capture": "414x284", "matches": 131, "gameMs": 2.26, "sharpenMs": 7.48, "fitMs": 6.68, "combinedMs": 14.69}
+    ]
+  },
+  "target": {
+    "setup": "Courtyard plus Three.js OutputPass, final sRGB bytes into either the canvas or a NoColorSpace RGBA8 target. Verified the host's fitted frames match by SHA-256. Switch alternates target and canvas, canvas cleared magenta during target captures. Digest covers one hex frame hash plus newline per frame.",
+    "runs": [
+      {"case": "world", "grid": "960x266", "capture": "1920x1064", "matches": 125, "digest": "7d3d8e10e09879ac2549450e2d0ee9b557090dc20b69273fea4b37e37b323f58"},
+      {"case": "switch", "grid": "960x266", "capture": "1920x1064", "matches": 68, "digest": "62687a0d3b1390acf4f34c0b970d6f2581a019729cec5bb8b9e91dbc220268f5"},
+      {"case": "fine", "grid": "235x63", "capture": "940x504", "matches": 40, "digest": "c8850b8a2773f52a52cd0ca3cf953c25ff7587abdf2460fc2ea82c75361a7a96"},
+      {"case": "supersample", "grid": "319x91", "capture": "1276x728", "matches": 40, "digest": "8c221cc957f3158e3925c7b2f5de78b54d7c136478a0fd90b28f4cf0874928dd"},
+      {"case": "fused", "grid": "411x106", "capture": "822x424", "matches": 40, "digest": "ffc1bba0da9174cef050a0acf9e3a3a5d241af14a386280599612feecf53ab46"}
+    ]
+  }
+}

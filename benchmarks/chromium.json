@@ -1,0 +1,415 @@
+{
+  "environment": {"date": "2026-12-12T14:31:47.540Z", "commit": "3b76bc6675bc7f111184f56edad4316aa43cfc32", "dirty": true, "platform": "linux", "kernel": "7.1.8-arch1-3", "arch": "x64", "cpu": "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz", "logicalCpus": 8, "bun": "1.3.8", "display": "weston-headless-gl"},
+  "gl": "ANGLE (Intel, Vulkan 1.4.354 (Intel(R) Iris(R) Xe Graphics (TGL GT2) (0x00009A49)), Intel open-source Mesa driver)",
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/151.0.0.0 Safari/537.36",
+  "setup": "bun run bench, then bun run bench:chromium --scene gltf --param model=LittlestTokyo.glb on AC. Repeated bun run bench on battery. Standalone browser and Fast use fresh headless profiles, ANGLE Vulkan and unrestricted Chromium frame scheduling. Fast uses a 120 FPS ceiling, size 1, 960x266 truecolour octants, zero tolerance, no adaptive pacing.",
+  "metrics": "Each side has 4 s warm-up and at least 12 s timed. FPS uses (frames - 1) / seconds. Frame intervals p50 and p95 are in ms. Received, emitted and dropped include warm-up. Load readings are before, between and after the trials. Medians of paired differences are computed before rounding.",
+  "results": [
+    {
+      "scene": "world",
+      "cfg": {
+        "width": 1920,
+        "height": 1064,
+        "durationMs": 12000,
+        "warmupMs": 4000,
+        "html": false,
+        "params": {"compareChromium": "1"}
+      },
+      "hash": "0224f782842ec2c94e6ab1e06601253a9c7a924bef32b891fdc9bf4fda5ce497",
+      "summary": {
+        "pairs": 2,
+        "chromiumFps": 208.46124,
+        "fastFps": 75.405,
+        "fpsGap": 133.05624,
+        "lossPct": 63.75073,
+        "lossRangePct": [61.37041, 66.13105],
+        "intervalGapMs": 8.4744,
+        "dropped": 0,
+        "nearCap": false
+      },
+      "power": "AC",
+      "started": "2026-12-12T14:31:47.540Z",
+      "runs": [
+        {
+          "order": ["chromium", "fast"],
+          "load": [
+            {"load1": 2.47, "packageC": 92, "core0ThrottleCount": 227442},
+            {"load1": 3.76, "packageC": 100, "core0ThrottleCount": 227633},
+            {"load1": 3.68, "packageC": 100, "core0ThrottleCount": 229070}
+          ],
+          "chromium": {"frames": 2680, "ms": 12448.2, "fps": 215.21184, "p50": 2.4, "p95": 8.3, "endDrainMs": 447.5},
+          "fast": {
+            "frames": 876,
+            "ms": 12003.79,
+            "fps": 72.89,
+            "p50": 13.82,
+            "p95": 19.2,
+            "warmupFrames": 295,
+            "received": 1171,
+            "emitted": 1171,
+            "dropped": 0,
+            "cpuPressurePct": 3.81,
+            "frameWorker": false,
+            "captureToTerminalMs": {"p50": 24.19, "p95": 30.32, "p99": 33.67},
+            "writeMs": {"p50": 2.77, "p95": 3.99, "p99": 4.61}
+          },
+          "fpsGap": 142.32184,
+          "lossPct": 66.13105,
+          "intervalGapMs": 9.07272
+        },
+        {
+          "order": ["fast", "chromium"],
+          "load": [
+            {"load1": 3.68, "packageC": 100, "core0ThrottleCount": 229070},
+            {"load1": 4.42, "packageC": 100, "core0ThrottleCount": 231024},
+            {"load1": 3.79, "packageC": 100, "core0ThrottleCount": 231555}
+          ],
+          "chromium": {"frames": 2489, "ms": 12334.5, "fps": 201.71065, "p50": 2.3, "p95": 8.4, "endDrainMs": 319},
+          "fast": {
+            "frames": 938,
+            "ms": 12024.53,
+            "fps": 77.92,
+            "p50": 12.82,
+            "p95": 18.04,
+            "warmupFrames": 287,
+            "received": 1225,
+            "emitted": 1225,
+            "dropped": 0,
+            "cpuPressurePct": 4.47,
+            "frameWorker": false,
+            "captureToTerminalMs": {"p50": 22.88, "p95": 28.33, "p99": 33.37},
+            "writeMs": {"p50": 2.6, "p95": 3.78, "p99": 4.41}
+          },
+          "fpsGap": 123.79065,
+          "lossPct": 61.37041,
+          "intervalGapMs": 7.87608
+        }
+      ]
+    },
+    {
+      "scene": "river",
+      "cfg": {
+        "width": 1920,
+        "height": 1064,
+        "durationMs": 12000,
+        "warmupMs": 4000,
+        "html": true,
+        "params": {"hour": "17.8"}
+      },
+      "hash": "2391e28bf7f2cbb496383f5d209eac111de1c1d71bee63cbe40f80a5fbc8451e",
+      "summary": {
+        "pairs": 2,
+        "chromiumFps": 25.24012,
+        "fastFps": 22.185,
+        "fpsGap": 3.05512,
+        "lossPct": 12.10515,
+        "lossRangePct": [11.98032, 12.22998],
+        "intervalGapMs": 5.45737,
+        "dropped": 0,
+        "nearCap": false
+      },
+      "power": "AC",
+      "started": "2026-12-12T14:31:47.540Z",
+      "runs": [
+        {
+          "order": ["chromium", "fast"],
+          "load": [
+            {"load1": 3.79, "packageC": 100, "core0ThrottleCount": 231561},
+            {"load1": 3.47, "packageC": 100, "core0ThrottleCount": 232508},
+            {"load1": 3.47, "packageC": 99, "core0ThrottleCount": 234001}
+          ],
+          "chromium": {"frames": 317, "ms": 12612.7, "fps": 25.05411, "p50": 14.9, "p95": 202.8, "endDrainMs": 554},
+          "fast": {
+            "frames": 266,
+            "ms": 12053.01,
+            "fps": 21.99,
+            "p50": 45.54,
+            "p95": 70.08,
+            "warmupFrames": 89,
+            "received": 355,
+            "emitted": 355,
+            "dropped": 0,
+            "cpuPressurePct": 7.41,
+            "frameWorker": true,
+            "captureToTerminalMs": {"p50": 84.61, "p95": 111.64, "p99": 128.19},
+            "writeMs": {"p50": 4.08, "p95": 28.97, "p99": 33.27}
+          },
+          "fpsGap": 3.06411,
+          "lossPct": 12.22998,
+          "intervalGapMs": 5.56161
+        },
+        {
+          "order": ["fast", "chromium"],
+          "load": [
+            {"load1": 3.47, "packageC": 99, "core0ThrottleCount": 234001},
+            {"load1": 4.28, "packageC": 100, "core0ThrottleCount": 235472},
+            {"load1": 3.36, "packageC": 100, "core0ThrottleCount": 236351}
+          ],
+          "chromium": {"frames": 315, "ms": 12349.5, "fps": 25.42613, "p50": 14.1, "p95": 210.4, "endDrainMs": 305.7},
+          "fast": {
+            "frames": 271,
+            "ms": 12064.56,
+            "fps": 22.38,
+            "p50": 44.75,
+            "p95": 70.43,
+            "warmupFrames": 94,
+            "received": 365,
+            "emitted": 365,
+            "dropped": 0,
+            "cpuPressurePct": 6.22,
+            "frameWorker": true,
+            "captureToTerminalMs": {"p50": 82.85, "p95": 108.5, "p99": 120.52},
+            "writeMs": {"p50": 4.09, "p95": 29.66, "p99": 33.88}
+          },
+          "fpsGap": 3.04613,
+          "lossPct": 11.98032,
+          "intervalGapMs": 5.35313
+        }
+      ]
+    },
+    {
+      "scene": "gltf",
+      "cfg": {
+        "width": 1920,
+        "height": 1064,
+        "durationMs": 12000,
+        "warmupMs": 4000,
+        "html": false,
+        "params": {"compareChromium": "1", "model": "LittlestTokyo.glb"}
+      },
+      "hash": "1c6dc4ff4ce5711b6bf3cca8d2d8cdaf10f3451ff1455f08b41bc08d022d351e",
+      "summary": {
+        "pairs": 2,
+        "chromiumFps": 104.23681,
+        "fastFps": 57.55,
+        "fpsGap": 46.68681,
+        "lossPct": 44.76331,
+        "lossRangePct": [43.47845, 46.04817],
+        "intervalGapMs": 7.77893,
+        "dropped": 0,
+        "nearCap": false
+      },
+      "power": "AC",
+      "started": "2026-12-12T14:35:01.924Z",
+      "assetSha256": "8375c2aa6808e28ad1cb9c0d43e1513f57ffd7865244bf66bbbd5bb0e907e06d",
+      "runs": [
+        {
+          "order": ["chromium", "fast"],
+          "load": [
+            {"load1": 2.62, "packageC": 98, "core0ThrottleCount": 236363},
+            {"load1": 3.31, "packageC": 97, "core0ThrottleCount": 236930},
+            {"load1": 3.03, "packageC": 92, "core0ThrottleCount": 237024}
+          ],
+          "chromium": {"frames": 1309, "ms": 12806.2, "fps": 102.13803, "p50": 4.6, "p95": 12, "endDrainMs": 804.7},
+          "fast": {
+            "frames": 695,
+            "ms": 12021.89,
+            "fps": 57.73,
+            "p50": 16.9,
+            "p95": 23.33,
+            "warmupFrames": 210,
+            "received": 905,
+            "emitted": 905,
+            "dropped": 0,
+            "cpuPressurePct": 3.14,
+            "frameWorker": false,
+            "captureToTerminalMs": {"p50": 29.88, "p95": 36.07, "p99": 38.59},
+            "writeMs": {"p50": 3.06, "p95": 4.2, "p99": 7.38}
+          },
+          "fpsGap": 44.40803,
+          "lossPct": 43.47845,
+          "intervalGapMs": 7.53134
+        },
+        {
+          "order": ["fast", "chromium"],
+          "load": [
+            {"load1": 3.03, "packageC": 93, "core0ThrottleCount": 237024},
+            {"load1": 3.23, "packageC": 88, "core0ThrottleCount": 237046},
+            {"load1": 3.06, "packageC": 85, "core0ThrottleCount": 237154}
+          ],
+          "chromium": {"frames": 1362, "ms": 12799.1, "fps": 106.3356, "p50": 4.3, "p95": 11, "endDrainMs": 775.3},
+          "fast": {
+            "frames": 690,
+            "ms": 12010.38,
+            "fps": 57.37,
+            "p50": 16.94,
+            "p95": 22.97,
+            "warmupFrames": 205,
+            "received": 895,
+            "emitted": 895,
+            "dropped": 0,
+            "cpuPressurePct": 3.84,
+            "frameWorker": false,
+            "captureToTerminalMs": {"p50": 30.06, "p95": 36.02, "p99": 40.73},
+            "writeMs": {"p50": 3.06, "p95": 4.44, "p99": 8.41}
+          },
+          "fpsGap": 48.9656,
+          "lossPct": 46.04817,
+          "intervalGapMs": 8.02652
+        }
+      ]
+    },
+    {
+      "scene": "world",
+      "cfg": {
+        "width": 1920,
+        "height": 1064,
+        "durationMs": 12000,
+        "warmupMs": 4000,
+        "html": false,
+        "params": {"compareChromium": "1"}
+      },
+      "hash": "2921de2095cb8f2c0f54f05e422cecdb6bb88a495cd04a20972dd70b287d332a",
+      "summary": {
+        "pairs": 2,
+        "chromiumFps": 199.67222,
+        "fastFps": 85.015,
+        "fpsGap": 114.65722,
+        "lossPct": 57.42263,
+        "lossRangePct": [57.40168, 57.44358],
+        "intervalGapMs": 6.7545,
+        "dropped": 0,
+        "nearCap": false
+      },
+      "power": "battery",
+      "started": "2026-12-12T14:40:50.536Z",
+      "runs": [
+        {
+          "order": ["chromium", "fast"],
+          "load": [
+            {"load1": 1.35, "packageC": 56, "core0ThrottleCount": 237352, "acOnline": false},
+            {"load1": 2.68, "packageC": 73, "core0ThrottleCount": 237352, "acOnline": false},
+            {"load1": 3.04, "packageC": 78, "core0ThrottleCount": 237352, "acOnline": false}
+          ],
+          "chromium": {"frames": 2475, "ms": 12444, "fps": 198.81067, "p50": 2.7, "p95": 8.3, "endDrainMs": 441.1},
+          "fast": {
+            "frames": 1018,
+            "ms": 12008.68,
+            "fps": 84.69,
+            "p50": 11.86,
+            "p95": 16.66,
+            "warmupFrames": 269,
+            "received": 1287,
+            "emitted": 1287,
+            "dropped": 0,
+            "cpuPressurePct": 5.2,
+            "frameWorker": false,
+            "captureToTerminalMs": {"p50": 21.55, "p95": 25.5, "p99": 28.15},
+            "writeMs": {"p50": 1.81, "p95": 3.19, "p99": 3.85}
+          },
+          "fpsGap": 114.12067,
+          "lossPct": 57.40168,
+          "intervalGapMs": 6.77786
+        },
+        {
+          "order": ["fast", "chromium"],
+          "load": [
+            {"load1": 3.04, "packageC": 75, "core0ThrottleCount": 237352, "acOnline": false},
+            {"load1": 3.25, "packageC": 77, "core0ThrottleCount": 237352, "acOnline": false},
+            {"load1": 3.6, "packageC": 76, "core0ThrottleCount": 237352, "acOnline": false}
+          ],
+          "chromium": {"frames": 2458, "ms": 12252.3, "fps": 200.53378, "p50": 2.6, "p95": 8.7, "endDrainMs": 219.2},
+          "fast": {
+            "frames": 1026,
+            "ms": 12010.38,
+            "fps": 85.34,
+            "p50": 11.7,
+            "p95": 16.35,
+            "warmupFrames": 312,
+            "received": 1338,
+            "emitted": 1338,
+            "dropped": 0,
+            "cpuPressurePct": 3.35,
+            "frameWorker": false,
+            "captureToTerminalMs": {"p50": 21.18, "p95": 25.11, "p99": 31.03},
+            "writeMs": {"p50": 1.84, "p95": 3.27, "p99": 4}
+          },
+          "fpsGap": 115.19378,
+          "lossPct": 57.44358,
+          "intervalGapMs": 6.73114
+        }
+      ]
+    },
+    {
+      "scene": "river",
+      "cfg": {
+        "width": 1920,
+        "height": 1064,
+        "durationMs": 12000,
+        "warmupMs": 4000,
+        "html": true,
+        "params": {"hour": "17.8"}
+      },
+      "hash": "2391e28bf7f2cbb496383f5d209eac111de1c1d71bee63cbe40f80a5fbc8451e",
+      "summary": {
+        "pairs": 2,
+        "chromiumFps": 22.77289,
+        "fastFps": 21.195,
+        "fpsGap": 1.57789,
+        "lossPct": 6.92628,
+        "lossRangePct": [6.59494, 7.25762],
+        "intervalGapMs": 3.26731,
+        "dropped": 0,
+        "nearCap": false
+      },
+      "power": "battery",
+      "started": "2026-12-12T14:40:50.536Z",
+      "runs": [
+        {
+          "order": ["chromium", "fast"],
+          "load": [
+            {"load1": 3.6, "packageC": 81, "core0ThrottleCount": 237352, "acOnline": false},
+            {"load1": 4.18, "packageC": 78, "core0ThrottleCount": 237411, "acOnline": false},
+            {"load1": 3.87, "packageC": 77, "core0ThrottleCount": 237459, "acOnline": false}
+          ],
+          "chromium": {"frames": 289, "ms": 12551.6, "fps": 22.94528, "p50": 14.1, "p95": 241.8, "endDrainMs": 332.7},
+          "fast": {
+            "frames": 257,
+            "ms": 12031.87,
+            "fps": 21.28,
+            "p50": 46.54,
+            "p95": 78.64,
+            "warmupFrames": 86,
+            "received": 343,
+            "emitted": 343,
+            "dropped": 0,
+            "cpuPressurePct": 4.43,
+            "frameWorker": true,
+            "captureToTerminalMs": {"p50": 88.53, "p95": 120.44, "p99": 128.43},
+            "writeMs": {"p50": 3.77, "p95": 34.25, "p99": 38.83}
+          },
+          "fpsGap": 1.66528,
+          "lossPct": 7.25762,
+          "intervalGapMs": 3.41054
+        },
+        {
+          "order": ["fast", "chromium"],
+          "load": [
+            {"load1": 3.87, "packageC": 76, "core0ThrottleCount": 237459, "acOnline": false},
+            {"load1": 3.64, "packageC": 79, "core0ThrottleCount": 237751, "acOnline": false},
+            {"load1": 4.29, "packageC": 86, "core0ThrottleCount": 238057, "acOnline": false}
+          ],
+          "chromium": {"frames": 285, "ms": 12566.1, "fps": 22.60049, "p50": 14.5, "p95": 245.7, "endDrainMs": 516.3},
+          "fast": {
+            "frames": 255,
+            "ms": 12034.58,
+            "fps": 21.11,
+            "p50": 47.31,
+            "p95": 77.95,
+            "warmupFrames": 88,
+            "received": 343,
+            "emitted": 343,
+            "dropped": 0,
+            "cpuPressurePct": 2.96,
+            "frameWorker": true,
+            "captureToTerminalMs": {"p50": 89.48, "p95": 120.7, "p99": 126.36},
+            "writeMs": {"p50": 3.67, "p95": 35.25, "p99": 37.74}
+          },
+          "fpsGap": 1.49049,
+          "lossPct": 6.59494,
+          "intervalGapMs": 3.12408
+        }
+      ]
+    }
+  ]
+}

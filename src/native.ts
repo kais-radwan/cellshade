@@ -4,11 +4,17 @@ import { suffix } from "bun:ffi";
 import fs from "node:fs";
 import path from "node:path";
 
-export function compileLibrary(source: string, flags: string[] = []) {
+export function compileThreaded(source: string) {
+  return compileLibrary(source, process.platform === "win32" ? [] : ["-pthread"], ["parallel.h"]);
+}
+
+export function compileLibrary(source: string, flags: string[] = [], headers: string[] = []) {
   const cache = path.resolve(import.meta.dir, "../.cache");
   const args = ["-O3", "-shared", "-fPIC"];
   const compiler = process.env.CC ?? "cc";
-  const hash = new Bun.CryptoHasher("sha256").update(fs.readFileSync(source))
+  const inputs = new Bun.CryptoHasher("sha256").update(fs.readFileSync(source));
+  for (const file of headers) inputs.update(fs.readFileSync(path.join(import.meta.dir, file)));
+  const hash = inputs
     .update(JSON.stringify([compiler, args, flags, process.platform, process.arch])).digest("hex").slice(0, 16);
   const lib = path.join(cache, `${path.basename(source, ".c")}-${hash}.${suffix}`);
   if (!fs.existsSync(lib)) {

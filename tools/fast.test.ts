@@ -148,6 +148,59 @@ test("solid runs pay for a new background only when enough spaces are being writ
   }
 });
 
+test("large unaligned octant grids produce identical ANSI through dense and sparse edits", async () => {
+  const g = { cols: 509, rows: 179, left: 2, top: 1 };
+  const native = new OctantBackend(1, 0), reference = new OctantBackend(1, 0);
+  reference.useNative = false;
+  for (const b of [native, reference]) await b.reset(g);
+  const screen = new AnsiScreen(g.cols + g.left, g.rows + g.top);
+  const cells = g.cols * g.rows;
+  const px = new Uint8Array(cells * 8 + 3).subarray(3);
+  async function compare() {
+    const { ansi } = await native.render(px, g.cols * 2, g.rows);
+    const expected = await reference.render(px, g.cols * 2, g.rows);
+    expect(Buffer.compare(ansi, expected.ansi)).toBe(0);
+    screen.write(ansi);
+    verifyCells(px, screen, g);
+    return ansi.length;
+  }
+  for (let i = 0; i < cells; i++) {
+    const p = i % GLYPH_CHARS.length;
+    px.set([i, i * 3, i * 5, p, i * 7, i * 11, i * 13, p >> 8], 8 * i);
+  }
+  expect(await compare()).toBeGreaterThan(2_000_000);
+  expect(await compare()).toBe(0);
+  // Some cells keep a pen, some swap, and others are skipped entirely.
+  for (let i = 0; i < cells; i++) {
+    const j = i * 8;
+    if (i % 5) px[j + 4] ^= 17;
+    if (i % 7) px[j] ^= 239;
+    if (i % 13 === 0) px.copyWithin(j, j + 4, j + 7);
+  }
+  await compare();
+  px[8] ^= 127;
+  await compare();
+  // No safe split when every changed cell shares a pen.
+  for (let i = 0; i < px.length; i += 8) px.set([0, 1, 2, 15, i, i >> 8, i >> 16, 0], i);
+  await compare();
+});
+
+test("large ANSI writes preserve cursor, pens and repeat across row splits and serial fallback", () => {
+  const rows = 140, cols = 541;
+  const line = "\x1b[38;2;111;122;133;48;2;144;155;166m▀".repeat(cols - 4);
+  const lines = Array.from({ length: rows }, (_, i) => text(`\x1b[${i + 1};2H${line}`));
+  const bulk = new AnsiScreen(cols, rows), serial = new AnsiScreen(cols, rows);
+  for (const special of ["", "\x1b[7m", "\x1b[2J", "\x1b[135;3HA", "\nB"]) {
+    const parts = [...lines];
+    if (special) parts.splice(20, 0, text(special));
+    bulk.write(Buffer.concat(parts));
+    for (const part of parts) serial.write(part);
+    for (const s of [bulk, serial]) s.write(text("\x1b[2bZ\x1b[0m"));
+    expect(Buffer.compare(new Uint8Array(bulk.cells.buffer), new Uint8Array(serial.cells.buffer))).toBe(0);
+  }
+  expect(() => bulk.write(Buffer.concat([...lines, text("\x1b[65536H")]))).toThrow("Malformed");
+});
+
 test("native, local and reference encoders reject invalid inputs without changing their screen record", async () => {
   for (const mode of ["native", "fast", "js"]) {
     const encoder = new OctantBackend();

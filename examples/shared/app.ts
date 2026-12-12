@@ -35,7 +35,12 @@ export async function runApp(build: (renderer: THREE.WebGLRenderer) => AppScene,
   document.body.appendChild(renderer.domElement);
   const app = build(renderer);
   const input = new InputState();
-  let autopilot = false, fixedDt = 0, configured = false;
+  // Let the standalone browser benchmark observe actual draws after assets
+  // load. It runs the normal browser loop without connecting the bridge.
+  const compare = params.get("compareChromium") === "1";
+  const counter = compare && !params.has("token") ? { canvas: renderer.domElement, frames: 0 } : null;
+  if (counter) Object.assign(window, { __sceneDraws: counter });
+  let autopilot = compare, fixedDt = 0, configured = false;
 
   const setSize = (w: number, h: number, aspect = w / h) => {
     renderer.setSize(w, h, false);
@@ -80,6 +85,7 @@ export async function runApp(build: (renderer: THREE.WebGLRenderer) => AppScene,
     // A browser animation tick can beat the host's config message. Don't let
     // that wall-clock delta leak into the first frame of a lockstep run.
     if (bridge?.active && !configured) return;
+    if (compare && app.ready && !app.ready()) return;
     if (fixedDt > 0) {
       // Lockstep: time only moves when this frame will be captured, so frame i is the same on every run.
       if (!bridge?.canCapture() || (app.ready && !app.ready())) return;
@@ -88,7 +94,9 @@ export async function runApp(build: (renderer: THREE.WebGLRenderer) => AppScene,
     if (!input.paused) t += dt;
     app.update(input.paused ? 0 : dt, t, input, autopilot);
     if (bridge?.active && !bridge.canCapture()) return;
-    renderer.render(app.scene, app.camera);
+    if (bridge?.profileRender) bridge.profileRender(() => renderer.render(app.scene, app.camera));
+    else renderer.render(app.scene, app.camera);
+    if (counter) counter.frames++;
     bridge?.capture(performance.now() - start);
   }
   renderer.setAnimationLoop(frame);

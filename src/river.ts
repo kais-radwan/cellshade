@@ -10,10 +10,15 @@ export function riverPath(file?: string) {
   return resolved;
 }
 
-export function riverPage(file: string) {
+export function riverSource(file: string) {
   const source = fs.readFileSync(file, "utf8");
   if (!/<head\b[^>]*>/i.test(source) || !source.includes("window.__app") || !source.includes("setQuality"))
     throw new Error("Expected a 3d-scene single-file build with window.__app and setQuality");
+  return source;
+}
+
+export function riverPage(file: string) {
+  const source = riverSource(file);
   return {
     sha256: new Bun.CryptoHasher("sha256").update(source).digest("hex"),
     html: source.replace(/<head\b[^>]*>/i, '$&<script src="/app.js"></script>'),

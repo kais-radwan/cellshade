@@ -1,8 +1,26 @@
 import { expect, test } from "bun:test";
 import { FrameDecoder } from "../src/frameDecoder";
+import { PageHost } from "../src/host";
 import { FORMAT_OCTANT_CELLS, FRAME_HEADER_BYTES as H, readFrameHeader, writeFrameHeader } from "../src/protocol";
 import { FramePacket } from "../src/sdk/packet";
 import { openSocket } from "../src/sdk/socket";
+
+test("ordinary scene hosts serve the frame worker only with the session token", async () => {
+  const host = new PageHost("examples/world/main.ts", {
+    onHello() {}, onFrame() {}, onClose() {}, onError() {},
+  }, "/dev/null");
+  try {
+    await host.start();
+    const url = new URL("/frame-worker.js", host.url);
+    expect((await fetch(url)).status).toBe(403);
+    url.searchParams.set("token", host.token);
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("javascript");
+    expect(response.headers.get("content-security-policy")).toContain("connect-src ws://" + url.host);
+    expect(await response.text()).toContain("new WebSocket");
+  } finally { await host.stop(); }
+});
 
 test("an unavailable worker falls back to the direct loopback socket", async () => {
   const original = { Worker, WebSocket };

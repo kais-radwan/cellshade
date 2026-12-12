@@ -3,6 +3,7 @@
 // This makes the diff independent of the previous tolerance and avoids a frame copy.
 #include <stdint.h>
 #include <string.h>
+#include "../../parallel.h"
 
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
 #include <immintrin.h>
@@ -115,17 +116,35 @@ static inline uint8_t *move_cursor(uint8_t *out, int row, int col, int skip) {
   return out;
 }
 
-// Carry the pens across unchanged cells and row boundaries, but start
-// each frame with both pens unknown (the HUD can change them).
-static int encode_exact(const uint8_t *px, uint8_t *shown, const uint8_t *masks, int valid,
-                        int rows, int cols, int top, int left, uint8_t *out,
-                        const uint32_t *offsets, const uint8_t *lengths, const uint8_t *bytes) {
+typedef struct {
+  const uint8_t *px;
+  uint8_t *shown;
+  const uint8_t *masks;
+  int valid, rows, cols, top, left;
+  uint8_t *out;
+  const uint32_t *offsets;
+  const uint8_t *lengths, *bytes;
+  int begin, stop, written; // [begin, stop) in top-down output order
+} Exact;
+
+// Carry the pens across unchanged cells and row boundaries. At the start
+// of the frame the HUD may have changed both pens. At a split, neither
+// previous pen can be reused, so the same initial state works there too.
+static void *encode_range(void *arg) {
+  Exact *job = arg;
+  const uint8_t *px = job->px, *masks = job->masks, *lengths = job->lengths, *bytes = job->bytes;
+  const uint32_t *offsets = job->offsets;
+  uint8_t *shown = job->shown, *o = job->out;
+  int valid = job->valid, cols = job->cols, top = job->top, left = job->left;
+  int first = job->begin / cols, last = (job->stop - 1) / cols;
   int fg = -1, bg = -1;
-  uint8_t *o = out;
-  for (int r = 0; r < rows; r++) {
-    int start = (rows - r - 1) * cols, end = start + cols, next = -1;
-    for (int base = start & ~7; base < end; base += 8) {
-      unsigned mask = row_mask(masks, base, start, end);
+  for (int r = first; r <= last; r++) {
+    int start = (job->rows - r - 1) * cols;
+    int from = start + (r == first ? job->begin - first * cols : 0);
+    int end = start + (r == last ? job->stop - last * cols : cols);
+    int next = from == start ? -1 : from; // a split follows a printed glyph
+    for (int base = from & ~7; base < end; base += 8) {
+      unsigned mask = row_mask(masks, base, from, end);
       for (; mask; mask &= mask - 1) {
         int i = base + __builtin_ctz(mask);
         const uint8_t *src = px + i * 8;
@@ -171,7 +190,66 @@ static int encode_exact(const uint8_t *px, uint8_t *shown, const uint8_t *masks,
       }
     }
   }
-  return (int)(o - out);
+  job->written = (int)(o - job->out);
+  return NULL;
+}
+
+// Two adjacent changed, non-space glyphs with disjoint colour pairs
+// force both pens to change, regardless of either glyph's orientation.
+// Splitting between them also keeps space-run lookahead within a slice.
+static int find_split(const Exact *frame, int row) {
+  int cols = frame->cols;
+  const uint8_t *m = frame->masks;
+  for (int r = row; r < frame->rows && r < row + 8; r++) {
+    int start = (frame->rows - r - 1) * cols;
+    for (int i = start + 1; i < start + cols; i++) {
+      if (!((m[i >> 3] >> (i & 7)) & (m[(i - 1) >> 3] >> ((i - 1) & 7)) & 1)) continue;
+      const uint8_t *p = frame->px + 8 * i;
+      if (!glyph(p - 8) || !glyph(p)) continue;
+      uint32_t a = rgb(p - 8), b = rgb(p - 4), c = rgb(p), d = rgb(p + 4);
+      if (a != c && a != d && b != c && b != d) return r * cols + i - start;
+    }
+  }
+  return 0;
+}
+
+static int changed_in_word(const uint8_t *masks, int i) {
+  uint64_t bits;
+  memcpy(&bits, masks + i * 8, 8);
+  return __builtin_popcountll(bits);
+}
+
+static int encode_exact(const uint8_t *px, uint8_t *shown, const uint8_t *masks, int valid,
+                        int rows, int cols, int top, int left, uint8_t *out,
+                        const uint32_t *offsets, const uint8_t *lengths, const uint8_t *bytes) {
+  const int cells = rows * cols, grain = 40000;
+  Exact jobs[MAX_SLICES] = {{px, shown, masks, valid, rows, cols, top, left, out, offsets, lengths, bytes, 0, cells, 0}};
+  // Balance by changed cells. The partial word is immaterial for scheduling.
+  int changed = 0;
+  if (cells >= grain)
+    for (int i = 0; i < cells / 64; i++) changed += changed_in_word(masks, i);
+  int wanted = slice_count(changed, grain), count = 1;
+  int seen = 0, cut = 1;
+  for (int i = cells / 64 - 1; cut < wanted && i >= 0; i--) {
+    seen += changed_in_word(masks, i);
+    if (seen < changed * cut / wanted) continue;
+    cut++;
+    int split = find_split(jobs, rows - 1 - i * 64 / cols);
+    if (split <= jobs[count - 1].begin) continue;
+    jobs[count] = jobs[count - 1];
+    jobs[count - 1].stop = split;
+    jobs[count].begin = split;
+    // Use the existing worst-case output space (14 CUP + 36 SGR + 4 UTF-8).
+    jobs[count].out = out + split * 54;
+    count++;
+  }
+  run_slices(jobs, sizeof(Exact), count, encode_range);
+  int size = jobs[0].written;
+  for (int i = 1; i < count; i++) {
+    memmove(out + size, jobs[i].out, jobs[i].written);
+    size += jobs[i].written;
+  }
+  return size;
 }
 
 typedef struct {

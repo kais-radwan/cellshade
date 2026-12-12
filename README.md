@@ -7,7 +7,7 @@
   </picture>
 </a>
 
-[Download the 4K MP4 (12 s, 28 MB)](docs/river-comparison.mp4?raw=1) · [Try the comparison](docs/rendering.md#comparing-river-renderers) · [Live benchmarks](BENCHMARKS.md#live-river-octants)
+[Download the 4K MP4 (12 s, 28 MB)](docs/river-comparison.mp4?raw=1) · [Try the comparison](docs/rendering.md#comparing-river-renderers) · [Chromium vs Fast](BENCHMARKS.md#chromium-vs-fast)
 
 *Watch the pole sweep past the lantern. Both sides replay the same six seconds of [River](#river)
 in the Fast terminal, first at font size **1**, then **1.5**. Each pair uses the same grid and
@@ -127,6 +127,34 @@ in each emitted frame. The terminal's font still determines how the glyphs look.
 
 ## Benchmarks
 
+How much does turning a game into terminal text cost? `bun run bench` runs the courtyard
+and River in standalone Chromium, then through the full Cellshade pipeline into Fast.
+It repeats each pair in reverse order on a private 1920 × 1080 Weston display.
+
+```sh
+bun run bench
+bun run test:chromium
+bun run bench:chromium --scene river --repeat 4 --out .logs/river-pairs.json
+```
+
+These commands need the [Fast dependencies](#fast-terminal), Weston and `dbus-run-session`.
+The short test checks one courtyard pair. The full comparison measures live throughput
+after warm-up, at matching 1920 × 1064 scene resolution and font size 1.
+
+| Scene | Added ms/frame | Chromium FPS retained | Chromium ms/frame | Fast ms/frame |
+|---|---:|---:|---:|---:|
+| River at sunset | 5.09 | 88.9% | 40.91 | 46.00 |
+| Littlest Tokyo | 4.66 | 67.7% | 9.77 | 14.43 |
+| Courtyard | 5.81 | 48.5% | 5.49 | 11.30 |
+
+These medians come from two passes per scene on an Iris Xe laptop on AC power
+using the default transfer worker and three credits. A few milliseconds
+cost a larger share of the frame budget in a fast scene. The gap includes capture,
+conversion, transport and terminal output. See [Chromium vs Fast](BENCHMARKS.md#chromium-vs-fast)
+for settings, variation and what the counters measure. Tokyo uses a separately downloaded model.
+
+With explicit options, `bun run bench` still measures one Cellshade session.
+
 ```sh
 bun run bench --grid 160x45 --frames 180 --sink --stats .logs/world.json
 bun run bench --term fast --font-size 1.5 --seconds 30 --stats .logs/fast.json
@@ -139,8 +167,8 @@ and physical presentation can differ.
 Across [14 saved recordings](BENCHMARKS.md#lossless-octant-streams), Cellshade reproduced
 **181,040,076 fitted cells** exactly. Compared with `c81b59a`, total bytes fell **57%** between
 Chromium and Bun, **25.7%** in Fast's ANSI output and **1.2%** in regular ANSI output.
-Those figures measure stream size. See the [live measurements](BENCHMARKS.md#live-river-octants)
-for frame rates and latency.
+Those figures measure stream size. See [scaling at font size 1](BENCHMARKS.md#scaling-at-size-1)
+for frame rates, latency and exact-output checks in the courtyard, Tokyo and River.
 
 [Rendering guide](docs/rendering.md) · [Benchmarks and methodology](BENCHMARKS.md) ·
 [Third-party notices](THIRD_PARTY_NOTICES)

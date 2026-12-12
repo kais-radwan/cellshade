@@ -1,16 +1,150 @@
 # Cellshade benchmarks
 
-[Run Cellshade](README.md) · [Octant streams](#lossless-octant-streams) ·
+[Run Cellshade](README.md) · [Chromium vs Fast](#chromium-vs-fast) · [Scaling at size 1](#scaling-at-size-1) · [Octant streams](#lossless-octant-streams) ·
 [Live River](#live-river-octants) · [Terminal replay](#terminal-replay) ·
 [Quality](#quality-comparison) · [Early experiments](docs/early-benchmarks.md)
 
-These tests separate rendering and encoding, terminal throughput, live frame rate and picture
-quality. The results come from one Linux laptop. Rasterminal led on the simple knot and small
-Tokyo. Large Tokyo was close enough for the lead to change across sessions. The results
-do not establish a universal speed ranking. Older reports use Cellshade's previous name,
-`three-terminal`.
+## Chromium vs Fast
 
-## Truecolor half-blocks
+The primary benchmark measures **added milliseconds per frame** and **the percentage
+of Chromium FPS retained** in a text terminal. It compares standalone Chromium
+with the same scene going through the GPU fitter, asynchronous readback,
+WebSocket, ANSI encoder, parser and Fast window.
+
+### Frame transfer in Fast
+
+The default worker with three credits delivered higher throughput in both
+launch orders for all three scenes. The extra credit also increased median
+capture-to-terminal latency. River already used this default.
+
+| Scene | Direct, 2 credits (FPS) | Worker, 2 credits (FPS) | Default (FPS) | Default added ms/frame vs Chromium | FPS retained | Extra capture latency vs direct |
+|---|---:|---:|---:|---:|---:|---:|
+| River, hour 17.8 | 21.2 | 20.6 | 21.7 | 5.09 | 88.9% | 11.6 ms |
+| Littlest Tokyo | 60.4 | 64.0 | 69.3 | 4.66 | 67.7% | 3.6 ms |
+| Courtyard | 76.2 | 77.3 | 88.5 | 5.81 | 48.5% | 4.5 ms |
+
+These medians use two passes per scene on an i7-1185G7 with Iris Xe on AC
+power. One pass ran standalone Chromium followed by the three Fast modes in
+table order. The other reversed that sequence. Each pass used the same
+Chromium reference for all three modes. The third credit improved throughput
+in all six comparisons with the two-credit worker. At two credits, the
+worker alone gave mixed results.
+
+The [per-pass measurements](benchmarks/frame-transfer.json) include five
+earlier passes excluded because of competing CPU workloads. Fast emitted
+all 15,674 received frames in the six lower-load passes, including warm-up.
+CPU pressure during Fast ranged from 4.3% to 10.8%. Thermal throttling
+continued, so small differences may vary on repeat runs.
+
+### Original baseline
+
+| Scene | Added ms/frame | Range across pairs (ms) | FPS retained | Chromium ms/frame (FPS) | Fast ms/frame (FPS) |
+|---|---:|---:|---:|---:|---:|
+| River, hour 17.8 | 5.46 | 5.35–5.56 | 87.9% | 39.62 (25.2) | 45.08 (22.2) |
+| Littlest Tokyo | 7.78 | 7.53–8.03 | 55.2% | 9.60 (104.2) | 17.38 (57.6) |
+| Courtyard | 8.47 | 7.88–9.07 | 36.2% | 4.80 (208.5) | 13.28 (75.4) |
+
+Each row shows medians of two pairs on an i7-1185G7 and Iris Xe laptop on AC power.
+Repeating the default command on battery gave the following separate results.
+
+| Scene on battery | Added ms/frame | Range across pairs (ms) | FPS retained | Chromium ms/frame (FPS) | Fast ms/frame (FPS) |
+|---|---:|---:|---:|---:|---:|
+| River, hour 17.8 | 3.27 | 3.12–3.41 | 93.1% | 43.91 (22.8) | 47.18 (21.2) |
+| Courtyard | 6.75 | 6.73–6.78 | 42.6% | 5.01 (199.7) | 11.76 (85.0) |
+
+These baseline runs used the transfer worker only for River. For the original
+courtyard and Tokyo configuration, use `--param frameWorker=0`. Fast emitted
+all 8,227 received frames across ten runs, including warm-up.
+[Per-pair results](benchmarks/chromium.json) include launch order, frame counts,
+intervals, driver, source hashes and host load. These are short runs on one machine.
+The range shows both observations. Background load, cooling and clock speeds also
+varied, so the difference between sessions cannot be attributed to power alone.
+
+River already took about 40 ms per frame in standalone Chromium. The courtyard
+took under 5 ms. An extra few milliseconds therefore costs a much larger fraction
+of the courtyard's FPS. Even at Fast's 120 FPS ceiling, the courtyard could retain
+only about 58% of its 208.5 FPS baseline. The gap includes the ceiling and how much
+rendering overlaps with transfer and output. Adding individual stage times would
+count overlapping work twice.
+
+### Running the comparison
+
+Install Bun, Chromium, [Fast's dependencies](README.md#fast-terminal), Weston and
+`dbus-run-session`. The runner starts a private 1920 × 1080 display. No other engine,
+model download or Python environment is needed for the default scenes.
+
+```sh
+bun run bench
+bun run test:chromium
+bun run bench:chromium --scene river --repeat 4 --out .logs/river-pairs.json
+bun run bench:chromium --scene world --font-size 1.5 --angle default
+bun run bench:chromium --scene gltf --param model=LittlestTokyo.glb
+```
+
+With no arguments, `bun run bench` compares the courtyard and River. Explicit options
+on `bun run bench` keep the single-session commands below. Use `bench:chromium` to
+customize pairs or repeat `--scene` for multiple scenes. Tokyo needs the model in
+`.eval/assets/`. A scene using [runApp](examples/shared/app.ts) participates without
+its own benchmark code. The River build exposes a fresh render-info object each frame
+and public quality controls.
+
+`bun run test:chromium` exercises one short courtyard pair. Run `bun test` for the
+validation and regression tests without opening windows. To enforce a performance
+budget, add `--max-added-ms MS`, `--max-loss PCT` or both to `bench:chromium`. The
+command saves the report and exits nonzero if any scene's median paired increase
+in frame time or FPS loss exceeds the corresponding limit.
+Choose that budget from repeated measurements on the machine and scene under test.
+
+To separate the worker's effect from the extra credit, compare these three runs
+under similar load. The last command allows a third credit. Check the reported
+transport, drops and capture-to-terminal latency alongside the paired results.
+
+```sh
+TT_DEPTH=2 bun run bench:chromium --scene world --param frameWorker=0
+TT_DEPTH=2 bun run bench:chromium --scene world --param frameWorker=1
+bun run bench:chromium --scene world --param frameWorker=1
+```
+
+### What the numbers mean
+
+- Both sides use fresh headless Chromium profiles, the same ANGLE driver (Vulkan here),
+  device pixel ratio 1 and the same scene parameters. The standalone run uses the
+  normal browser animation loop, with the terminal bridge inactive. The runner removes
+  Chromium's refresh limit on both sides. Fast keeps a 120 FPS ceiling and the runner
+  warns if throughput comes within 5% of it. These rates describe software throughput,
+  which can exceed physical display refresh.
+- At font size 1 the scene is 1920 × 1064 pixels. Fast reserves 16 pixels for its status
+  line and draws 960 × 266 truecolour octants, with one pixel per dot, zero tolerance
+  and pacing off. Both sides use the automatic camera. The standalone River HTML is
+  served intact. Its public quality control locks the same render scale and MSAA as
+  the adapter. An ordinary browser session may reduce its resolution under load.
+- Each side waits for real scene draws and four seconds of warm-up, then measures
+  at least twelve seconds. The second pair reverses order. Both runs advance in real
+  time, so individual camera positions and simulation steps can differ. Each window
+  begins and ends with a GPU drain, a one-pixel WebGL read in Chromium and an OpenGL
+  finish in Fast. No per-frame wait is added. Browser draws and Fast writes count
+  separately from monitor presentation.
+- Each side's mean frame interval is elapsed milliseconds divided by the number
+  of intervals (frames minus one). For each pair, `intervalGapMs` is the Fast interval
+  minus the Chromium interval. `retentionPct` is `100 × Fast FPS / Chromium FPS`.
+  FPS loss is 100 minus retention. The runner takes the median of each paired
+  metric before rounding, preserving negative gaps and retention above 100%.
+  Use `intervalGapRangeMs` to see the spread. The mean interval measures throughput.
+  Use `ms.captureToTerminal` in the Fast report to track latency separately.
+- The runner rejects a changed raster, a mismatched browser or GPU, software
+  rendering, incomplete timing, scene hash mismatches and quality changes. The
+  default JSON under `.logs/` includes the browser timestamps, Fast's session
+  report, dropped frames and load readings. Check thermal throttling, CPU pressure
+  and power state before interpreting small differences.
+
+## Other engine comparisons
+
+The earlier comparisons below measure rendering and encoding, terminal throughput
+and picture quality separately. Rasterminal led on the simple knot and small Tokyo.
+Large Tokyo was close enough for the lead to change across sessions. Older reports
+use Cellshade's previous name, `three-terminal`.
+
+### Truecolor half-blocks
 
 Median frames per second through text encoding, higher is better.
 
@@ -221,6 +355,91 @@ update and a chart of every fitted glyph. Separately, 16 fixed-step Tokyo frames
 the same fitted-data hash with full messages, changed pairs and the new encoding.
 External terminals can rasterize the same glyphs differently.
 
+### Scaling at size 1
+
+The shared GPU fitter skips split patterns when their minimum edge penalty rules
+them out. The native encoder and Fast ANSI parser divide large independent updates
+across at most three threads. No scene changes or new settings are required.
+
+The [per-run results](benchmarks/octant-scaling.json) compare `3b76bc6` with these changes
+on the i7-1185G7 and Iris Xe laptop on battery. Each live run used a private 1920×1080
+Weston GL display, Fast at font size 1, 960×266 truecolour cells, 1920×1064 scene
+pixels, zero tolerance and pacing off. The cap was 120 FPS to expose differences
+above 60. Rates count completed writes. The latency column measures capture through
+the end of the terminal write.
+
+| Scene | Pairs | Mean emitted FPS, before → after | Mean of median latencies, ms |
+|---|---:|---:|---:|
+| Courtyard | 2 | 71.23 → 77.01 | 25.37 → 22.97 |
+| Littlest Tokyo | 2 | 59.24 → 58.35 | 29.83 → 29.37 |
+| River at hour 17.8 | 1 | 20.12 → 21.72 | 99.00 → 87.99 |
+
+All 4,079 received frames were emitted. The two-pair tests reversed build order.
+Tokyo's result changed direction between pairs. River has only one pair. The
+eight-second runs are sensitive to system load, startup and the camera path.
+
+In a separate check, the two GPU fitters produced identical cell bytes on 130
+courtyard, 128 Tokyo, 128 River, 41 fine-grid calibration and 80 synthetic frames.
+In frames 61–120, the glyph search averaged 1.35 → 0.98 ms in the courtyard,
+1.20 → 0.75 ms in Tokyo and 1.16 → 1.13 ms in River. River's own draw took
+40.91 ms per frame, limiting the benefit of faster terminal processing.
+
+Two replays of the 14 recordings above matched the original ANSI bytes and parsed
+screens on all 1,082 frames. Median encoding and parsing time fell 36–41% on
+size-1 River in motion and 43–47% on the 1219×315 courtyard turn. Changes on
+the smaller 640×177 model clips were within 0.04 ms. These CPU timings exclude
+the first two frames of each clip, browser transport, verification and window drawing.
+
+```bash
+scripts/bench-headless.sh bun src/cli.ts bench --angle vulkan --term fast --scene world --backend octant --font-size 1 --fps 120 --seconds 8 --stats .logs/size-1.json
+```
+
+### Tiled sharpening and direct capture
+
+In a second comparison, the shared octant fitter sharpens eight dots together
+inside the glyph shader. At 1920 × 1064 this saves a full-resolution draw and
+a 16.34 MB RGBA16F texture. The other pass still does the original Oklab
+conversion once per pixel. The active grid, sharpening, chroma weights, glyph
+search, contrast and history are unchanged.
+
+| Scene | Scene draw | Separate sharpening + fit | Tiled fit | Mean live FPS, separate → tiled |
+|---|---:|---:|---:|---:|
+| Courtyard | 4.95 ms | 2.07 ms | 1.34 ms | 63.27 → 68.00 |
+| Littlest Tokyo | 9.11 ms | 1.88 ms | 0.87 ms | 54.69 → 55.79 |
+| River | 37.61 ms | 2.34 ms | 1.45 ms | 21.66 → 21.86 |
+| Rotating knot | 1.19 ms | 2.10 ms | 1.03 ms | — |
+
+[Raw comparisons](benchmarks/octant-tiles.json) use the laptop on AC power. Both
+fitters received the same frame in alternating order. GPU times average frames
+61–120. Separate live tests used normal Chromium scheduling and two 10-second
+pairs per scene on Fast at size 1, with a 120 FPS cap. All 5,206 received frames
+were emitted. The River difference is small relative to run-to-run variation.
+
+Byte comparisons covered 1,425 frames on Vulkan, OpenGL and SwiftShader, including
+240 randomized full-size frames with varying simplicity and hysteresis. Every fitted
+cell matched. Software rendering kept the separate passes after the tiled shader ran
+slower on SwiftShader. Other GPUs and shader compilers can round differently. Use
+`--param fused=0` for the reference path and `--param gpuprof=1` for pass timings.
+
+The [direct capture option](docs/rendering.md#reusing-a-final-render-target)
+also skips an 8.17 MB GPU-local copy for apps that already have a final RGBA8
+texture. At size 1 both paths still read back 2,042,880 bytes of fitted cells
+before WebSocket compression. A Three.js OutputPass fixture matched the host's
+cell hashes across 313 frames, including switches between canvas and texture.
+Forcing new multisample targets into canvas scenes cost more time than the copy
+in tests, so ordinary canvas scenes keep their existing output.
+
+To check the two filters locally, compare the fitted cells from fixed-step runs.
+This example writes about 100 MB to a fresh directory.
+
+```bash
+pair=$(mktemp -d)
+args=(--scene world --angle vulkan --backend octant --sink --grid 960x266 --sampling dots --sample-px 1 --frames 24)
+TT_DUMP="$pair/reference" bun src/cli.ts bench "${args[@]}" --param fused=0
+TT_DUMP="$pair/tiled" bun src/cli.ts bench "${args[@]}"
+diff -qr "$pair/reference" "$pair/tiled"
+```
+
 ### Replaying a recording
 
 Use an empty output directory for each recording. This example uses the included
@@ -246,6 +465,17 @@ graphical session is needed for replay.
 base=$(mktemp -d .cache/stream-base-XXXXXX)
 git archive c81b59a src | tar -x -C "$base"
 bun run bench:streams --baseline "$base" --out .logs/streams.json "$clip"
+```
+
+For changes expected to preserve the entire ANSI stream, `--exact-ansi` also
+compares the emitted bytes and parsed screens with a baseline on every frame.
+`--timings` alternates which build goes first and reports median Fast encode,
+parse and combined wall times in the JSON output. For the size-1 comparison use
+
+```bash
+base=$(mktemp -d .cache/stream-base-XXXXXX)
+git archive 3b76bc6 src | tar -x -C "$base"
+bun run bench:streams --baseline "$base" --timings --exact-ansi --out .logs/scaling.json "$clip"
 ```
 
 ## Live River octants

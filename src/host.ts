@@ -13,6 +13,24 @@ const STATIC: [string, string][] = [
   ["/draco/", path.join(ROOT, "node_modules/three/examples/jsm/libs/draco")],
 ];
 
+/** Shared by the normal page host and the standalone Chromium benchmark. */
+export function sceneAsset(pathname: string) {
+  for (const [prefix, dir] of STATIC) {
+    if (!pathname.startsWith(prefix)) continue;
+    const file = path.resolve(dir, decodeURIComponent(pathname.slice(prefix.length)));
+    if (file.startsWith(dir + path.sep) && fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+      return new Response(Bun.file(file));
+  }
+}
+
+export function benchmarkBundle(hash: string) {
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("invalid benchmark bundle hash");
+  const bytes = fs.readFileSync(path.join(ROOT, ".cache/bench", hash + ".js"));
+  if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== hash)
+    throw new Error("benchmark bundle checksum mismatch");
+  return bytes.toString("utf8");
+}
+
 export interface PageHostEvents {
   onHello(msg: Extract<PageToHost, { t: "hello" }>): void;
   onFrame(buf: Uint8Array): void;
@@ -33,20 +51,15 @@ export class PageHost {
   constructor(private entry: string, private ev: PageHostEvents, private logFile: string, private params: Record<string, string> = {},
     private htmlFile?: string) {}
 
-  async start(benchmarkBundle?: string): Promise<void> {
+  async start(bundleHash?: string): Promise<void> {
     const river = this.htmlFile && riverPage(this.htmlFile);
     if (river) {
       this.htmlSha256 = river.sha256;
       const built = await Bun.build({ entrypoints: [path.join(ROOT, this.entry)], target: "browser", format: "iife", plugins: [gameThree] });
       if (!built.success) throw new Error("game adapter build failed:\n" + built.logs.join("\n"));
       this.bundle = await built.outputs[0].text();
-    } else if (benchmarkBundle) {
-      // Repeated fixed-frame trials share one previously verified browser build.
-      if (!/^[0-9a-f]{64}$/.test(benchmarkBundle)) throw new Error("invalid benchmark bundle hash");
-      const bytes = fs.readFileSync(path.join(ROOT, ".cache/bench", benchmarkBundle + ".js"));
-      if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== benchmarkBundle)
-        throw new Error("benchmark bundle checksum mismatch");
-      this.bundle = bytes.toString("utf8");
+    } else if (bundleHash) {
+      this.bundle = benchmarkBundle(bundleHash);
     } else {
       const built = await Bun.build({ entrypoints: [path.join(ROOT, this.entry)], target: "browser", minify: false, sourcemap: "inline" });
       if (!built.success) throw new Error("bundle failed:\n" + built.logs.join("\n"));
@@ -61,7 +74,7 @@ export class PageHost {
       port: 0,
       fetch: (req, server) => {
         const u = new URL(req.url);
-        if (river && u.pathname === "/frame-worker.js") {
+        if (u.pathname === "/frame-worker.js") {
           if (u.searchParams.get("token") !== this.token) return new Response("forbidden", { status: 403 });
           return new Response(Bun.file(path.join(ROOT, "src/sdk/frame-worker.js")), { headers: {
             "content-type": "text/javascript", "cache-control": "no-store",
@@ -83,17 +96,11 @@ export class PageHost {
         if (u.pathname === "/") return new Response(page, { headers: { "content-type": "text/html" } });
         if (u.pathname === "/app.js") return new Response(this.bundle, { headers: { "content-type": "text/javascript" } });
         // Static assets for scenes (.eval/assets: third-party test models) and the three.js Draco decoder.
-        for (const [prefix, dir] of river ? [] : STATIC) {
-          if (!u.pathname.startsWith(prefix)) continue;
-          const file = path.resolve(dir, decodeURIComponent(u.pathname.slice(prefix.length)));
-          if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return new Response("not found", { status: 404 });
-          return new Response(Bun.file(file));
-        }
         if (u.pathname === "/ws") {
           if (u.searchParams.get("token") !== this.token || this.socket) return new Response("forbidden", { status: 403 });
           return server.upgrade(req, { data: undefined }) ? undefined : new Response("upgrade failed", { status: 400 });
         }
-        return new Response("not found", { status: 404 });
+        return (!river && sceneAsset(u.pathname)) || new Response("not found", { status: 404 });
       },
       websocket: {
         maxPayloadLength: FRAME_HEADER_BYTES + MAX_FRAME_PIXELS * 4,
@@ -120,9 +127,9 @@ export class PageHost {
   send(m: HostToPage) { this.socket?.send(JSON.stringify(m)); }
   get connected() { return this.socket !== null; }
 
-  launchBrowser(angle: string, binary = "chromium") {
+  launchBrowser(angle: string, binary = "chromium", compare = false) {
     this.profileDir = fs.mkdtempSync(path.join(os.tmpdir(), "cellshade-chromium-"));
-    this.browser = Bun.spawn([binary, ...chromiumFlags(angle, this.profileDir), this.url], { stdout: "ignore", stderr: Bun.file(this.logFile) });
+    this.browser = Bun.spawn([binary, ...chromiumFlags(angle, this.profileDir, compare), this.url], { stdout: "ignore", stderr: Bun.file(this.logFile) });
   }
 
   async stop() {
@@ -138,13 +145,16 @@ export class PageHost {
 }
 
 /** Hidden Chromium on the real GPU. The page is the game: never let Chromium throttle its timers or rAF. */
-export function chromiumFlags(angle: string, profileDir: string): string[] {
+export function chromiumFlags(angle: string, profileDir: string, compare = false): string[] {
   const flags = [
     "--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--mute-audio",
     "--ignore-gpu-blocklist", "--enable-gpu",
     "--disable-background-timer-throttling", "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows",
-    "--window-size=1280,720", `--user-data-dir=${profileDir}`,
+    compare ? "--window-size=1920,1240" : "--window-size=1280,720", `--user-data-dir=${profileDir}`,
   ];
+  // Leave room for the full-size benchmark frame below Chromium's toolbars.
+  // Remove its display-rate limit on both sides of the comparison.
+  if (compare) flags.push("--force-device-scale-factor=1", "--disable-frame-rate-limit", "--disable-gpu-vsync");
   if (angle === "vulkan") flags.push("--use-angle=vulkan", "--enable-features=Vulkan");
   else if (angle !== "default") flags.push(`--use-angle=${angle}`);
   return flags;

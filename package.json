@@ -13,6 +13,8 @@
     "river": "bun src/cli.ts demo --scene river",
     "doctor": "bun src/cli.ts doctor",
     "bench": "bun src/cli.ts bench",
+    "bench:chromium": "bun tools/compare-chromium.ts",
+    "test:chromium": "bun tools/compare-chromium.ts --scene world --seconds 3 --warmup 2 --repeat 1",
     "bench:streams": "bun tools/compare-streams.ts",
     "bench:terminals": "bun tools/terminal-matrix.ts",
     "bench:3d": "bun tools/compare-3d.ts",

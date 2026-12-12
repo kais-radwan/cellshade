@@ -2,10 +2,11 @@
 //
 // Two passes with a fixed interface between them, so sampling and glyph search can evolve independently:
 //
-//   1. PREFILTER  framebuffer copy (cols*cellW x rows*cellH, sRGB8)
+//   1. PREFILTER  final texture or framebuffer copy (cols*cellW x rows*cellH, sRGB bytes)
 //                 -> sample grid (cols*SX x rows*SY, half float): one Oklab value per sample, SX x SY per cell.
-//                 Two draws: REDUCE = Oklab box mean + L range of each sample's source block, then
-//                 SHARPEN = clamped unsharp mask on L; channels stored weighted by FIT_W (L above a,b).
+//                 REDUCE = Oklab box mean + L range of each sample's source block, then
+//                 SHARPEN = clamped unsharp mask on L; channels weighted by FIT_W (L above a,b).
+//                 At one pixel per dot, FIT can do SHARPEN locally without another full-size texture.
 //   2. FIT        sample grid -> (2*cols) x rows RGBA8 cell grid:
 //                 even pixel = fg sRGB + glyph index low byte, odd pixel = bg sRGB + glyph index high byte.
 //                 Today: exact Oklab least squares over all 128 partitions of the 2x4 octant sub-cells
@@ -82,10 +83,10 @@ const fitWeights = (o: Required<SignalOptions>) => `const vec3 FIT_W = vec3(1.0,
 //     that a linear-light mean washes out) and the L range of the block's pixels. Each source pixel is read once.
 // One pixel per sample is the common case. Its lightness is both bounds,
 // so the sharpen pass can get the range from the same half-float texel.
-const reduceFrag = (single: boolean) => /* glsl */ `
+const reduceFrag = (single: boolean, tiled = false) => /* glsl */ `
 precision highp float;
 precision highp int;
-uniform sampler2D src;   // sRGB8 framebuffer copy, bottom-up
+uniform sampler2D src;   // display-encoded RGBA8, bottom-up
 uniform ivec2 block;     // source pixels per sample
 layout(location = 0) out highp vec4 outLab;    // Oklab mean
 #define SINGLE ${single ? 1 : 0}
@@ -95,7 +96,9 @@ layout(location = 1) out highp vec4 outRange;  // min L, max L of the block's pi
 ${COLOR_GLSL}
 void main() {
 #if SINGLE
-  outLab = vec4(linToOklab(toLinear(texelFetch(src, ivec2(gl_FragCoord.xy), 0).rgb)), 1.0);
+  // Two constants in the unused alpha channel tell FIT how this GPU stores RGBA16F.
+  float probe = ${tiled ? "gl_FragCoord.x < 1.0 ? 0.9999 : 1.0 / 32768.0" : "1.0"};
+  outLab = vec4(linToOklab(toLinear(texelFetch(src, ivec2(gl_FragCoord.xy), 0).rgb)), probe);
 #else
   ivec2 b0 = ivec2(gl_FragCoord.xy) * block;
   vec3 acc = vec3(0.0);
@@ -217,17 +220,34 @@ function partitionSearchGlsl(): string {
   return out.join("\n  ");
 }
 
-/** fused (dots grid at 1 px per dot only): the FIT pass reads the framebuffer copy itself and does REDUCE + SHARPEN
- *  per cell (Oklab of a (SX+2R) x (SY+2R) pixel window, clamped unsharp mask on L), so the two sample-grid passes and
- *  their half-float targets drop out. Same arithmetic as the three-pass path except that intermediates stay fp32. */
-const fitFrag = (o: Required<SignalOptions>, grid: SampleGrid, fused = false) => {
+// Match the RGBA16F store that separates SHARPEN and FIT. packHalf2x16 can round
+// differently from render targets. For finite Oklab values, normals simply lose
+// 13 mantissa bits, and subnormals are integer multiples of 2^-24.
+const HALF_STORE = /* glsl */ `
+vec3 halfStore(vec3 c, bool nearest, bool flushSmall) {
+  uvec3 bits = floatBitsToUint(c);
+  if (nearest) bits += uvec3(4095u) + ((bits >> 13) & 1u); // ties to even
+  vec3 normal = uintBitsToFloat(bits & uvec3(0xffffe000u));
+  vec3 units = c * 16777216.0;
+  vec3 small = (nearest ? roundEven(units) : trunc(units)) / 16777216.0;
+  const vec3 MIN_NORMAL = vec3(1.0 / 16384.0);
+  if (flushSmall) small = mix(vec3(0.0), small, greaterThanEqual(abs(small), MIN_NORMAL));
+  return mix(normal, small, lessThan(abs(c), MIN_NORMAL));
+}`;
+
+// FIT normally reads weighted samples. With one pixel per dot, one fragment
+// can instead sharpen all eight dots from a shared 4x6 tile of REDUCE output.
+// The experimental display path also does REDUCE here, keeping intermediates fp32.
+type FitInput = "samples" | "lab" | "display";
+const fitFrag = (o: Required<SignalOptions>, grid: SampleGrid, input: FitInput = "samples") => {
   const { sx, sy, extras } = SAMPLE_GRIDS[grid];
   const nx = extras ? NX : 0;
   const rad = Math.max(1, Math.ceil(2 * sigmaFor(o, grid)));
+  const tiled = input === "lab";
   return /* glsl */ `
 precision highp float;
 precision highp int;
-${fused ? "uniform sampler2D src;      // sRGB8 framebuffer copy, bottom-up, one pixel per sample" : "uniform sampler2D samples;  // Oklab, SAMPLES_X x SAMPLES_Y per cell, bottom-up"}
+uniform sampler2D samples;  // bottom-up, SX x SY per cell
 uniform float simplicity;   // error penalty per internal sub-cell edge (Oklab^2 units)
 uniform sampler2D prevOut;
 uniform float hysteresis;   // keep the previous glyph unless the new one is better by this much
@@ -242,17 +262,21 @@ vec3 X[SX * SY];            // this cell's samples, row-major, row 0 = top
 ${fitWeights(o)}            // samples arrive as Oklab * FIT_W
 const float CONTRAST = ${glf(o.contrast)}, CONTRAST_MAX = ${glf(o.contrastMax)};
 
-${fused ? `
-// [FUSED] REDUCE + SHARPEN for this cell's samples, straight from the framebuffer copy (see sharpenFrag).
+${tiled ? HALF_STORE : ""}
+${input !== "samples" ? `
 #define SHARPEN ${o.sharpen > 0 ? 1 : 0}
 const float AMOUNT = ${glf(o.sharpen)}, SIGMA = ${glf(sigmaFor(o, grid))};
 const int R = ${rad}, WX = SX + 2 * R, WY = SY + 2 * R;
-void loadFused(int cx, int cyGL) {
-  ivec2 size = textureSize(src, 0) - 1, base = ivec2(cx * SX - R, cyGL * SY - R);
+void loadTile(int cx, int cyGL) {
+  ivec2 size = textureSize(samples, 0) - 1, base = ivec2(cx * SX - R, cyGL * SY - R);
+  ${tiled ? `// First column: 0.9999 rounds up to 1 or truncates. Second: 2^-15 may flush to zero.
+  bool nearest = texelFetch(samples, ivec2(0, 0), 0).a == 1.0;
+  bool flushSmall = texelFetch(samples, ivec2(1, 0), 0).a == 0.0;` : ""}
   float L[WX * WY];
   vec3 C[SX * SY];
   for (int j = 0; j < WY; j++) for (int i = 0; i < WX; i++) {
-    vec3 lab = linToOklab(toLinear(texelFetch(src, clamp(base + ivec2(i, j), ivec2(0), size), 0).rgb));
+    vec3 lab = texelFetch(samples, clamp(base + ivec2(i, j), ivec2(0), size), 0).rgb;
+    ${tiled ? "" : "lab = linToOklab(toLinear(lab));"}
     L[j * WX + i] = lab.x;
     int dx = i - R, dy = j - R; // sample column, GL row inside the cell (0 = bottom)
     if (dx >= 0 && dx < SX && dy >= 0 && dy < SY) C[(SY - 1 - dy) * SX + dx] = lab;
@@ -264,13 +288,17 @@ void loadFused(int cx, int cyGL) {
     float blur = 0.0, wsum = 0.0, lmin = 2.0, lmax = -2.0;
     for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) {
       float w = exp(-0.5 * float(i * i + j * j) / (SIGMA * SIGMA));
+      ${tiled ? `// Scale numerator and denominator by the same exact power of two.
+      // Distinct row weights prevent the compiler from sharing rounded
+      // products across rows in place of the original multiply-adds.
+      w *= exp2(float(y));` : ""}
       float l = L[(cj + j) * WX + ci + i];
       blur += w * l; wsum += w;
       if (abs(i) <= 1 && abs(j) <= 1) { lmin = min(lmin, l); lmax = max(lmax, l); }
     }
     c.x = clamp(c.x + AMOUNT * (c.x - blur / wsum), lmin, lmax);
 #endif
-    X[y * SX + x] = c * FIT_W;
+    X[y * SX + x] = ${tiled ? "halfStore(c * FIT_W, nearest, flushSmall)" : "c * FIT_W"};
   }
 }
 #define SAMPLE_AT(cx, cyGL, x, y) X[(y) * SX + (x)]` : `
@@ -323,7 +351,7 @@ ${nx ? extraGlsl() : ""}
 void main() {
   ivec2 o = ivec2(gl_FragCoord.xy);
   int cx = o.x;
-  ${fused ? "loadFused(cx, o.y);" : "for (int y = 0; y < SY; y++) for (int x = 0; x < SX; x++) X[y * SX + x] = sampleAt(cx, o.y, x, y);"}
+  ${input !== "samples" ? "loadTile(cx, o.y);" : "for (int y = 0; y < SY; y++) for (int x = 0; x < SX; x++) X[y * SX + x] = sampleAt(cx, o.y, x, y);"}
   // Octant sub-cells: 2x4, each the mean of (SX/2) x (SY/4) samples. Sub-cell i = row * 2 + col, row 0 on top.
   vec3 px[8];
   vec3 total = vec3(0.0);
@@ -339,8 +367,15 @@ void main() {
   int best = 0;
   float bestErr = partitionError(0, px, total, s2, bestOn, bestOff);
   float flatErr = bestErr;
-  vec3 acc = vec3(0.0), rest;
-  ${partitionSearchGlsl()}
+  // Every non-flat partition cuts at least two edges of the 2x4 grid.
+  // Its squared error is nonnegative, so its cost is at least 2*simplicity.
+  // Leave one full edge of slack for cancellation in the Gray-code sums,
+  // and keep the full search when that slack is small relative to s2
+  // (256 highp float epsilons). Zero penalty always searches all patterns.
+  if (max(flatErr, s2 / 32768.0) >= simplicity) {
+    vec3 acc = vec3(0.0), rest;
+    ${partitionSearchGlsl()}
+  }
   if (best != 0) partitionError(best, px, total, s2, bestOn, bestOff);
 #if ${nx ? 1 : 0}
   // Extra glyphs only where some could win: their error is >= 0, so they need flatErr > their penalty.
@@ -443,9 +478,32 @@ export class PassProfiler {
   }
 }
 const PROFILE = typeof location !== "undefined" && new URLSearchParams(location.search).get("gpuprof") === "1";
-/** Experimental (page URL ?fused=1, i.e. `--param fused=1`): one FIT pass straight from the framebuffer copy on the dots
- *  grid at 1 px per dot (see fitFrag's `fused`). Other grids / sample sizes keep the three-pass path. */
-const FUSED = typeof location !== "undefined" && new URLSearchParams(location.search).get("fused") === "1";
+// --param fused=0 keeps the separate reference draws. The pre-existing
+// --param fused=1 experiment skips *both* half-float stores and changes results.
+const FUSED = typeof location !== "undefined" ? new URLSearchParams(location.search).get("fused") : null;
+
+function fitInput(grid: SampleGrid, single: boolean, signal: Required<SignalOptions>, allowTiling: boolean): FitInput {
+  if (grid !== "dots" || !single) return "samples";
+  if (FUSED === "1") return "display";
+  if (!allowTiling || FUSED === "0" || signal.sharpSigma !== SIGNAL_DEFAULTS.sharpSigma ||
+      signal.sharpen !== SIGNAL_DEFAULTS.sharpen || signal.chromaW !== SIGNAL_DEFAULTS.chromaW) return "samples";
+  return "lab";
+}
+
+// The prefilter converts display bytes to linear light itself. In particular,
+// an SRGB8_ALPHA8 texture would silently apply this conversion twice on fetch.
+function displayTexture(target: THREE.WebGLRenderTarget, width: number, height: number) {
+  if (target.width !== width || target.height !== height) throw new Error(`Expected a ${width}x${height} capture target`);
+  const tex = target.texture;
+  if (target.depth !== 1 || target.textures.length !== 1 || "isWebGLCubeRenderTarget" in target ||
+      "isWebGLArrayRenderTarget" in target || "isWebGL3DRenderTarget" in target ||
+      (target.samples > 0 && target.resolveColorBuffer === false) ||
+      tex.type !== THREE.UnsignedByteType || tex.format !== THREE.RGBAFormat ||
+      !(tex.internalFormat === "RGBA8" || (tex.internalFormat === null && tex.colorSpace === THREE.NoColorSpace))) {
+    throw new Error("Octant capture needs a resolved 2D RGBA8 target with final sRGB bytes. Use NoColorSpace and apply output conversion in the final pass.");
+  }
+  return tex;
+}
 
 export class OctantFitter {
   private src: THREE.FramebufferTexture | null = null;
@@ -458,6 +516,7 @@ export class OctantFitter {
   private signal: Required<SignalOptions> = { ...SIGNAL_DEFAULTS };
   private sampleGrid: SampleGrid = "fine";
   private single = true;
+  private input: FitInput = "samples";
   private reduce = pass(reduceFrag(this.single), { src: { value: null }, block: { value: new THREE.Vector2(1, 1) } });
   private sharpen = pass(sharpenFrag(this.signal, this.sampleGrid, this.single), { lab: { value: null }, range: { value: null } });
   private fit = pass(fitFrag(this.signal, this.sampleGrid), {
@@ -465,17 +524,11 @@ export class OctantFitter {
     glyphMask: { value: new Array(GLYPH_MASK_WORDS).fill(0xffff) },
     ...(NX ? { xmask: { value: EXTRA_MASKS }, xconst: { value: EXTRA_CONSTS }, extraPenalty: { value: 1 }, extraBias: { value: 0 }, extraFloor: { value: 0 } } : {}),
   });
-  /** ?fused=1 on the dots grid at 1 px per dot: REDUCE + SHARPEN + FIT in this one pass (fitFrag's `fused`). */
-  private fused = false;
-  private fitF = pass(fitFrag(this.signal, "dots", true), {
-    src: { value: null }, simplicity: { value: 0.0004 }, prevOut: { value: null }, hysteresis: { value: 0.0008 }, hasPrev: { value: 0 },
-    glyphMask: { value: new Array(GLYPH_MASK_WORDS).fill(0xffff) },
-  });
   private interleave = pass(INTERLEAVE_FRAG, { fgTex: { value: null }, bgTex: { value: null } });
   private camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
   private prof: PassProfiler | null;
-  constructor(private renderer: THREE.WebGLRenderer) {
+  constructor(private renderer: THREE.WebGLRenderer, private readonly allowTiling = true) {
     this.prof = PROFILE ? new PassProfiler(renderer.getContext() as WebGL2RenderingContext) : null;
   }
 
@@ -491,19 +544,17 @@ export class OctantFitter {
       if (signal) this.signal = { ...SIGNAL_DEFAULTS, ...signal };
       this.sampleGrid = grid;
       this.single = single;
-      this.reduce.mat.fragmentShader = reduceFrag(single); this.reduce.mat.needsUpdate = true;
+      this.input = fitInput(grid, single, this.signal, this.allowTiling);
+      this.reduce.mat.fragmentShader = reduceFrag(single, this.input === "lab"); this.reduce.mat.needsUpdate = true;
       this.sharpen.mat.fragmentShader = sharpenFrag(this.signal, grid, single); this.sharpen.mat.needsUpdate = true;
-      this.fit.mat.fragmentShader = fitFrag(this.signal, grid); this.fit.mat.needsUpdate = true;
-      this.fitF.mat.fragmentShader = fitFrag(this.signal, "dots", true); this.fitF.mat.needsUpdate = true;
+      this.fit.mat.fragmentShader = fitFrag(this.signal, grid, this.input); this.fit.mat.needsUpdate = true;
     }
-    this.fused = FUSED && grid === "dots" && cellW === sx && cellH === sy;
     this.src?.dispose(); this.blocks?.dispose(); this.samples?.dispose(); this.cells?.dispose(); this.targets?.forEach((t) => t.dispose());
     this.src = new THREE.FramebufferTexture(cols * cellW, rows * cellH);
     this.src.minFilter = this.src.magFilter = THREE.NearestFilter;
     const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false };
-    // the fused pass needs neither sample-grid target
-    this.blocks = this.fused ? null : new THREE.WebGLRenderTarget(cols * sx, rows * sy, { ...nearest, type: THREE.HalfFloatType, count: single ? 1 : 2 });
-    this.samples = this.fused ? null : new THREE.WebGLRenderTarget(cols * sx, rows * sy, { ...nearest, type: THREE.HalfFloatType });
+    this.blocks = this.input === "display" ? null : new THREE.WebGLRenderTarget(cols * sx, rows * sy, { ...nearest, type: THREE.HalfFloatType, count: single ? 1 : 2 });
+    this.samples = this.input === "samples" ? new THREE.WebGLRenderTarget(cols * sx, rows * sy, { ...nearest, type: THREE.HalfFloatType }) : null;
     this.cells = new THREE.WebGLRenderTarget(cols, rows, { ...nearest, count: 2 });
     const mk = () => new THREE.WebGLRenderTarget(cols * 2, rows, nearest);
     this.targets = [mk(), mk()];
@@ -518,13 +569,9 @@ export class OctantFitter {
     su.lab.value = this.blocks?.textures[0] ?? null;
     su.range.value = this.blocks?.textures[1] ?? null;
     const fu = this.fit.mat.uniforms;
-    fu.samples.value = this.samples?.texture ?? null;
+    fu.samples.value = this.samples?.texture ?? this.blocks?.texture ?? this.src;
     fu.simplicity.value = simplicity;
     fu.hysteresis.value = hysteresis;
-    const ff = this.fitF.mat.uniforms;
-    ff.src.value = this.src;
-    ff.simplicity.value = simplicity;
-    ff.hysteresis.value = hysteresis;
     if (NX) {
       const penalty = extra.penalty ?? EXTRA_PENALTY, bias = extra.bias ?? EXTRA_BIAS;
       let minComplexity = Infinity;
@@ -539,45 +586,56 @@ export class OctantFitter {
    *  is displayable"); null = every glyph. */
   setGlyphMask(words: number[] | null) {
     this.fit.mat.uniforms.glyphMask.value = words ?? new Array(GLYPH_MASK_WORDS).fill(0xffff);
-    this.fitF.mat.uniforms.glyphMask.value = this.fit.mat.uniforms.glyphMask.value;
     this.fresh = true;
   }
 
   /** Discontinuity (camera cut, resize): drop glyph history. */
   reset() { this.fresh = true; }
 
-  /** Fits the frame currently in the default framebuffer; returns the target holding the cell grid. */
-  run(): THREE.WebGLRenderTarget {
+  /** Borrow the final display texture for this draw, or copy the canvas when no target is supplied. */
+  run(source: THREE.WebGLRenderTarget | null = null): THREE.WebGLRenderTarget {
     const r = this.renderer;
+    const copy = this.src!;
+    const input = source ? displayTexture(source, copy.image.width, copy.image.height) : copy;
+    const fu = this.fit.mat.uniforms;
+    const inputUniform = this.input === "display" ? fu.samples : this.reduce.mat.uniforms.src;
     const [a, b] = this.targets!;
     const out = this.flip ? b : a, prev = this.flip ? a : b;
-    this.flip ^= 1;
-    const before = r.getRenderTarget();
+    const before = r.getRenderTarget(), face = r.getActiveCubeFace(), level = r.getActiveMipmapLevel();
     const toneMapping = r.toneMapping, autoClear = r.autoClear, shadows = r.shadowMap.autoUpdate;
     const t = <T>(name: string, f: () => T) => (this.prof ? this.prof.time(name, f) : f());
-    r.setRenderTarget(null);
-    t("copy", () => r.copyFramebufferToTexture(this.src!));
-    r.toneMapping = THREE.NoToneMapping;
-    r.autoClear = false;
-    r.shadowMap.autoUpdate = false;
-    if (!this.fused) {
-      r.setRenderTarget(this.blocks);
-      t("reduce", () => r.render(this.reduce.scene, this.camera));
-      r.setRenderTarget(this.samples);
-      t("sharpen", () => r.render(this.sharpen.scene, this.camera));
+    try {
+      if (!source) {
+        r.setRenderTarget(null);
+        t("copy", () => r.copyFramebufferToTexture(copy));
+      }
+      inputUniform.value = input;
+      r.toneMapping = THREE.NoToneMapping;
+      r.autoClear = false;
+      r.shadowMap.autoUpdate = false;
+      if (this.blocks) {
+        r.setRenderTarget(this.blocks);
+        t("reduce", () => r.render(this.reduce.scene, this.camera));
+      }
+      if (this.samples) {
+        r.setRenderTarget(this.samples);
+        t("sharpen", () => r.render(this.sharpen.scene, this.camera));
+      }
+      fu.prevOut.value = prev.texture;
+      fu.hasPrev.value = this.fresh ? 0 : 1;
+      r.setRenderTarget(this.cells);
+      const label = this.input === "display" ? "fit(fused)" : this.input === "lab" ? "fit(tiled)" : "fit";
+      t(label, () => r.render(this.fit.scene, this.camera));
+      r.setRenderTarget(out);
+      t("interleave", () => r.render(this.interleave.scene, this.camera));
+      this.prof?.endFrame();
+      this.fresh = false;
+      this.flip ^= 1;
+      return out;
+    } finally {
+      inputUniform.value = copy;
+      r.toneMapping = toneMapping; r.autoClear = autoClear; r.shadowMap.autoUpdate = shadows;
+      r.setRenderTarget(before, face, level);
     }
-    const fit = this.fused ? this.fitF : this.fit;
-    const fu = fit.mat.uniforms;
-    fu.prevOut.value = prev.texture;
-    fu.hasPrev.value = this.fresh ? 0 : 1;
-    this.fresh = false;
-    r.setRenderTarget(this.cells);
-    t(this.fused ? "fit(fused)" : "fit", () => r.render(fit.scene, this.camera));
-    r.setRenderTarget(out);
-    t("interleave", () => r.render(this.interleave.scene, this.camera));
-    this.prof?.endFrame();
-    r.toneMapping = toneMapping; r.autoClear = autoClear; r.shadowMap.autoUpdate = shadows;
-    r.setRenderTarget(before);
-    return out;
   }
 }

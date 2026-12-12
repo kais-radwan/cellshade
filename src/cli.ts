@@ -7,6 +7,7 @@ import { parseArgs } from "node:util";
 import type { BackendName } from "./session";
 import type { Sampling } from "./backends/octant";
 import { riverPath } from "./river";
+import { softwareRenderer } from "./protocol";
 
 // Load the host synchronously. Bun 1.3.8 intermittently stalls one of its
 // parallel module loaders before main() on repeated cold CLI launches.
@@ -54,12 +55,14 @@ const cmd = positionals[0] ?? "demo";
 const usage = `Cellshade — live Three.js scenes in the terminal with Unicode and ANSI colour
 
   cellshade demo [--scene world|calibration|gltf|turntable|river] [--autopilot]
-  cellshade bench [--grid 160x45] [--seconds 10 | --frames N] [--sink] [--stats file.json]
+  cellshade bench                Compare standalone Chromium with Fast on a private display
+  cellshade bench --scene NAME   Measure a single Cellshade session with the options below
   cellshade doctor                Show terminal capabilities and Chromium renderers
   cellshade serve [--scene world] Print a local URL for the browser view
   cellshade capture --out DIR [--scene world] [--grid 160x40] [--raster 8x16] [--frames 24]
 
 From a checkout, run "bun run cellshade" followed by the command and options.
+"bun run bench:chromium --help" lists paired benchmark options.
 
 Examples
   cellshade demo --term fast --font-size 1.5 --angle vulkan
@@ -144,7 +147,7 @@ async function doctor() {
     const extra = angle === "vulkan" ? ["--use-angle=vulkan", "--enable-features=Vulkan"] : [];
     const dom = (await $`chromium --headless=new --ignore-gpu-blocklist --enable-gpu ${extra} --dump-dom file://${probe}`.quiet().nothrow()).stdout.toString();
     const gl = /data-r="([^"]*)"/.exec(dom)?.[1] ?? "chromium failed";
-    out[`chromium_${angle}`] = /swiftshader|llvmpipe|software/i.test(gl) ? `SOFTWARE RENDERING: ${gl}` : gl;
+    out[`chromium_${angle}`] = softwareRenderer(gl) ? `SOFTWARE RENDERING: ${gl}` : gl;
   }
   fs.rmSync(probe, { force: true });
   console.log(JSON.stringify(out, null, 2));
@@ -192,6 +195,12 @@ async function relaunchInWindow() {
 }
 
 async function main() {
+  // Preserve the single-session benchmark for all explicit options.
+  if (cmd === "bench" && process.argv.length === 3) {
+    const child = Bun.spawn([process.execPath, path.join(ROOT, "tools/compare-chromium.ts")],
+      { stdio: ["ignore", "inherit", "inherit"] });
+    process.exit(await child.exited);
+  }
   const scene = a.scene ?? (a.html !== undefined ? "river" : "world");
   if (a.html !== undefined && scene !== "river") throw new Error("--html is for the 3d-scene river adapter");
   if (scene === "river" && !["demo", "bench", "capture"].includes(cmd))

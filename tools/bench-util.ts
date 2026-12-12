@@ -40,8 +40,14 @@ export function hostLoad() {
   const read = (file: string) => {
     try { return fs.readFileSync(file, "utf8").trim(); } catch { return undefined; }
   };
-  let packageC, core0ThrottleCount;
+  let packageC, core0ThrottleCount, acOnline;
   if (process.platform === "linux") {
+    try {
+      const ps = "/sys/class/power_supply";
+      const mains = fs.readdirSync(ps).filter(n => read(path.join(ps, n, "type")) === "Mains")
+        .map(n => read(path.join(ps, n, "online"))).filter(s => s === "1" || s === "0");
+      if (mains.length) acOnline = mains.includes("1");
+    } catch { /* not every machine reports its power source */ }
     const dir = "/sys/class/thermal";
     try {
       const zone = fs.readdirSync(dir).find(z => z.startsWith("thermal_zone") && read(dir + "/" + z + "/type") === "x86_pkg_temp");
@@ -51,7 +57,7 @@ export function hostLoad() {
     const count = read("/sys/devices/system/cpu/cpu0/thermal_throttle/core_throttle_count");
     if (count) core0ThrottleCount = Number(count);
   }
-  return { load1, packageC, core0ThrottleCount };
+  return { load1, packageC, core0ThrottleCount, acOnline };
 }
 
 export function metadata() {

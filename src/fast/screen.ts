@@ -2,7 +2,7 @@
 // The renderer and tests read the same screen. There is no pixel input path.
 import { dlopen, FFIType } from "bun:ffi";
 import path from "node:path";
-import { compileLibrary } from "../native";
+import { compileThreaded } from "../native";
 import { GLYPH_TABLE } from "../backends/glyph-table";
 import { xterm256 } from "../palette";
 
@@ -12,7 +12,7 @@ const api = {
 } as const;
 let lib: ReturnType<typeof dlopen<typeof api>> | undefined;
 function parser() {
-  lib ??= dlopen(compileLibrary(path.join(import.meta.dir, "ansi.c")), api);
+  lib ??= dlopen(compileThreaded(path.join(import.meta.dir, "ansi.c")), api);
   return lib.symbols.feed_ansi;
 }
 

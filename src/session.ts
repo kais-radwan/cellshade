@@ -42,6 +42,9 @@ export interface SessionOptions {
   fastWindow?: FastWindowOptions;
   sink: boolean; // bench mode: no terminal, output to /dev/null
   seconds?: number; // bench duration
+  /** Matched live benchmark. Start both sides from their first ready frame,
+   *  then measure a full time window after warm-up without lockstep credits. */
+  compare?: { warmupMs: number; bundle?: string };
   autopilot: boolean;
   logDir: string;
   statsFile?: string;
@@ -116,6 +119,8 @@ export class Session {
   private inputTimes = new Map<number, number>();
   private errors: string[] = [];
   private startedAt = 0;
+  private measuredAt?: number;
+  private userAgent?: string;
   private gameLoadMs?: number;
   private lastConvertMs = Infinity;
   private credits: number[] = []; // send times of outstanding credits, in delivery order
@@ -182,7 +187,9 @@ export class Session {
     const startTiming = () => {
       clearTimeout(timeout);
       this.startedAt = now();
-      if (this.o.seconds) timeout = setTimeout(() => this.quit(), this.o.seconds * 1000 + 3000);
+      if (this.o.compare) timeout = setTimeout(() => this.fatal("Incomplete benchmark window"),
+        this.o.seconds! * 1000 + this.o.compare.warmupMs + 15_000);
+      else if (this.o.seconds) timeout = setTimeout(() => this.quit(), this.o.seconds * 1000 + 3000);
       else if (this.o.maxFrames) {
         // A missing asset or a dead browser must not silently stall a benchmark matrix.
         const check = () => {
@@ -193,13 +200,14 @@ export class Session {
       }
     };
     const launch = now();
-    const params = this.o.htmlFile && this.o.fastWindow && !this.o.fixedDt && !this.o.sink
+    const waitForFrame = this.o.htmlFile || this.o.compare;
+    const params = this.o.fastWindow && !this.o.fixedDt && !this.o.sink
       ? { frameWorker: "1", ...this.o.pageParams } : this.o.pageParams;
     this.host = new PageHost(`examples/${this.o.scene}/main.ts`, {
-      onHello: (m) => { this.gl = sanitize(m.gl); this.frameWorker = !!m.frameWorker; this.applyConfig(); },
+      onHello: (m) => { this.gl = sanitize(m.gl); this.userAgent = m.userAgent; this.frameWorker = !!m.frameWorker; this.applyConfig(); },
       onFrame: (b) => {
         if (!this.received && (this.o.seconds || this.o.maxFrames)) this.pressureStart = cpuPressure();
-        if (this.o.htmlFile && !this.received && !this.quitting) {
+        if (waitForFrame && !this.received && !this.quitting) {
           // Terrain generation and shader compilation can take longer than
           // the whole benchmark. Time a full run from the first game frame.
           this.gameLoadMs = now() - launch;
@@ -208,29 +216,29 @@ export class Session {
         this.onFrame(b);
       },
       onClose: () => { if (!this.quitting) this.fatal("page disconnected"); },
-      onError: (m) => this.o.maxFrames || this.o.htmlFile ? this.fatal(sanitize(m)) : this.errors.push(sanitize(m)),
+      onError: (m) => this.o.maxFrames || waitForFrame ? this.fatal(sanitize(m)) : this.errors.push(sanitize(m)),
     }, `${this.o.logDir}/chromium.log`, params, this.o.htmlFile);
 
     try {
-      if (this.o.maxFrames || this.o.htmlFile) {
+      if (this.o.maxFrames || waitForFrame) {
         // A bundler stall occurs before the first-frame watchdog can start.
         const deadline = new Promise<never>((_, reject) => {
           timeout = setTimeout(() => reject(new Error("page bundle timed out after 60 seconds")), 60_000);
         });
-        await Promise.race([this.host.start(process.env.TT_BENCH_BUNDLE), deadline]);
+        await Promise.race([this.host.start(this.o.compare ? this.o.compare.bundle : process.env.TT_BENCH_BUNDLE), deadline]);
         clearTimeout(timeout);
       } else await this.host.start();
-      this.host.launchBrowser(this.o.angle);
+      this.host.launchBrowser(this.o.angle, "chromium", !!this.o.compare);
       this.backend = await this.getBackend(this.o.backends[0]);
       if (this.term) {
         await this.term.start();
         this.applyDisplay(this.term.display);
       } else this.applyDisplay(this.display);
       await this.applyRegrid();
-      if (!this.o.htmlFile) startTiming();
+      if (!waitForFrame) startTiming();
       else if (!this.received) {
-        timeout = setTimeout(() => this.fatal("No river frame after 120 seconds. Check .logs/chromium.log and .logs/page.log."), 120_000);
-        if (this.term) await this.term.write(enc.encode(`\x1b[2J\x1b[${this.term.rows};1HLoading river terrain and shaders...  q quit`));
+        timeout = setTimeout(() => this.fatal("No scene frame after 120 seconds. Check chromium.log and page.log."), 120_000);
+        if (this.term && this.o.htmlFile) await this.term.write(enc.encode(`\x1b[2J\x1b[${this.term.rows};1HLoading river terrain and shaders...  q quit`));
       }
       hudTimer = setInterval(() => this.refreshHud(), 250);
       await this.finished;
@@ -367,8 +375,7 @@ export class Session {
   }
 
   // ------------------------------------------------------------------------------------------ frames
-  /** Frames the page may have in flight: two for fast backends (frame N+1 renders and reads back while frame N travels
-   *  and converts), one for slow ones, whose credits are timed to their conversion instead. */
+  /** Up to two GPU readbacks plus one worker send. Slow backends and lockstep capture use one credit. */
   private get pipelineDepth() {
     if (this.o.fixedDt) return 1; // never overwrite a lockstep frame
     if (process.env.TT_DEPTH) return +process.env.TT_DEPTH; // A/B testing
@@ -481,7 +488,19 @@ export class Session {
     const bytes = parts.reduce((n, p) => n + p.length, 0);
     if (this.term) await this.term.write(parts);
     else await nullWrite(parts);
-    const t2 = now();
+    let t2 = now();
+    if (this.o.compare && this.term) {
+      // As in the direct browser run, drain at the two measurement boundaries
+      // only. Include work still queued at the end of the timed window.
+      const first = this.samples[0]?.at ?? t2;
+      const boundary = this.measuredAt === undefined ? t2 - first >= this.o.compare.warmupMs
+        : t2 - this.measuredAt >= this.o.seconds! * 1000;
+      if (boundary) {
+        await this.term.drain();
+        t2 = now();
+        this.measuredAt ??= t2;
+      }
+    }
     if (!full && this.term) this.writeEma = this.writeEma * 0.7 + (t2 - t1) * 0.3;
     if (this.pacer.onFrame(bytes, t2 - t1, t2)) this.applyPace(t2);
     const nextTol = this.pacer.tolerance;
@@ -500,11 +519,13 @@ export class Session {
       transfer: p.recvAt - (p.h.captureTime + p.h.readbackMs), unpack: p.decodedAt - p.recvAt, queue: t0 - p.decodedAt,
       backend: backendMs, ipc: t1 - t0 - backendMs, write: t2 - t1, total: t2 - p.h.captureTime, bytes, tol,
     });
-    if (!this.o.maxFrames && this.samples.length > 20000) this.samples.splice(0, 10000);
+    if (!this.o.maxFrames && !this.o.compare && this.samples.length > 20000) this.samples.splice(0, 10000);
     for (const [seq, t] of this.inputTimes) {
       if (seq <= p.h.inputSeq) { this.inputLatency.push(t2 - t); this.inputTimes.delete(seq); }
     }
-    if (this.o.seconds && t2 - this.startedAt > this.o.seconds * 1000) this.quit();
+    if (this.o.compare) {
+      if (this.measuredAt && t2 - this.measuredAt >= this.o.seconds! * 1000) this.quit();
+    } else if (this.o.seconds && t2 - this.startedAt > this.o.seconds * 1000) this.quit();
     if (this.o.maxFrames && this.samples.length >= this.o.maxFrames) this.quit();
   }
 
@@ -621,7 +642,8 @@ export class Session {
   }
 
   private timing(samples: typeof this.samples) {
-    const warmupFrames = Math.min(30, Math.floor(samples.length / 5));
+    const warmupFrames = this.o.compare ? samples.filter(x => x.at < (this.measuredAt ?? Infinity)).length
+      : Math.min(30, Math.floor(samples.length / 5));
     const s = samples.slice(warmupFrames);
     const col = (k: Exclude<keyof (typeof s)[0], "view">) => s.map((x) => x[k]);
     const span = s.length > 1 ? (s.at(-1)!.at - s[0].at) / 1000 : 0;
@@ -658,6 +680,8 @@ export class Session {
         requestedFontSize: this.o.fastWindow?.fontSize, cpuPressurePercent: this.cpuPressurePercent,
         htmlSha256: this.host.htmlSha256, firstGameFrameMs: this.gameLoadMs === undefined ? undefined : round(this.gameLoadMs),
         warmupFrames, nativeEncoder: nativeStatus,
+        ...(this.o.compare && { userAgent: this.userAgent, bundleSha256: this.o.compare.bundle,
+          measuredMs: this.measuredAt ? round(this.samples.at(-1)!.at - this.measuredAt) : null }),
         // First page update to final output, including warm-up and any waiting between frames.
         allFramesMs: first ? round(this.samples.at(-1)!.at - first.at + first.page + first.total) : null },
       backend: common("backend"), grid: common("grid"), capture: common("capture"), frame: common("frame"),

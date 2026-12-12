@@ -98,6 +98,33 @@ and post-processing. River demos, benchmarks and captures use the bundled
 [`examples/river/index.html`](../examples/river/index.html). Use `--html PATH` to override
 it with another single-file build that exposes the same `3d-scene` interface.
 
+### Reusing a final render target
+
+If your last pass already writes display-ready bytes into a texture, the octant fitter
+can sample it directly. Provide the current target on each capture, including when a
+post-processing chain alternates between two targets.
+
+```ts
+const bridge = await createTerminalBridge({
+  renderer,
+  onConfig: ({ width, height, displayAspect }) => {
+    resizePipeline(width, height, displayAspect);
+  },
+  captureTarget: () => finalTarget,
+});
+```
+
+The target must be a resolved 2D RGBA8 texture at the configured size. Use
+`THREE.UnsignedByteType`, `THREE.RGBAFormat` and `THREE.NoColorSpace`. The last pass
+must already have applied tone mapping and sRGB output encoding. Rendering a scene
+into a normal Three.js target can leave linear colours there. An sRGB texture with
+hardware decoding would also feed the wrong values to the fitter. Use a single-sample
+target if switching to a raw RGBA backend.
+
+Your application owns the target and can reuse it after `capture()` returns. Return
+`null` or omit `captureTarget` when drawing to the canvas. Creating an extra target
+solely for capture can cost more than the canvas copy, especially with MSAA.
+
 ## Renderers
 
 The default list is `octant,half-block`. Press `b` to cycle through the selected list. With one
@@ -181,9 +208,12 @@ Cellshade half-blocks. For identical source frames, use the
 1. The [host](../src/host.ts) bundles a scene, serves it on loopback and launches Chromium
    with a temporary profile. Each session has its own WebSocket token.
 2. After the scene's final draw, the [GPU fitter](../src/sdk/octant.ts) samples the
-   framebuffer in Oklab. It scores the 128 distinct two-colour partitions of a 2 × 4 mask.
-   Inverting a mask and exchanging colours gives the same picture. A small preference
-   for the previous glyph reduces flicker on near ties.
+   final texture or a copy of the canvas in Oklab. There are 128 distinct two-colour partitions of a 2 × 4 mask.
+   Inverting a mask and exchanging colours gives the same picture. Every non-flat mask
+   has at least two internal edges. When the flat fit costs less than one edge, the
+   fitter can skip the other partitions, leaving a margin for floating-point rounding.
+   Small penalties relative to the sample energy, including zero, keep the full search.
+   The extra glyphs and preference for the previous glyph still apply.
 3. The [bridge](../src/sdk/bridge.ts) uses pixel buffer objects and fences to read back the
    fitted grid asynchronously. Each cell occupies eight bytes before compression, including
    its glyph index and two RGB values.
@@ -193,7 +223,10 @@ Cellshade half-blocks. For identical source frames, use the
    switch starts a new grid and a full repaint.
 5. The [octant encoder](../src/backends/octant.ts) skips unchanged cells and reuses the
    foreground and background wherever possible. It can choose an equivalent inverted glyph
-   to save a colour change. One writer delivers the ANSI update in order.
+   to save a colour change. At zero tolerance, the native encoder can split a large
+   update between consecutive changed glyphs with disjoint colour pairs. Both pens
+   must change there, so each slice can generate exactly the same text independently.
+   One writer delivers the ANSI update in order.
 
 ### Sampling and quality
 
@@ -202,16 +235,45 @@ sample grid. The `fine` path uses a 4 × 8 sample grid and also considers extra 
 `--sample-px N` controls how many rendered pixels contribute along each sample edge. In automatic
 mode, the dots path limits extra supersampling to a two-megapixel budget.
 
+At one pixel per dot, the default filter sharpens all eight samples of a cell in the
+glyph shader. A 4 × 6 tile includes the one-pixel border required for the same 3 × 3
+filter at each sample. The shader uses two values in the first pass's unused alpha
+channel to reproduce half-float rounding without a second full-size texture. Fine
+sampling, larger source blocks, custom sharpening or chroma weights and detected
+software renderers keep separate draws. Compare against those draws with
+`--param fused=0`. The older `--param fused=1`
+experiment keeps both intermediates at full precision and can change glyphs.
+
 At `--tolerance 0 --pace off`, truecolour octant updates preserve every visible fitted RGB value.
 On a constrained connection, `--pace auto --tolerance 2` permits colour error and can lower the
 frame cap, switch to 256 colours or shrink the grid. Those changes affect the picture.
 
+### Measuring GPU time
+
+Use `--param gpuprof=1` and check `.logs/page.log` for 60-frame averages on drivers
+with GPU timer queries. The shared scene runner measures the scene draw as `game`.
+Apps with their own loop can wrap their draw in `bridge.profileRender(draw)` when
+available. With a supplied texture the `copy` entry disappears. With tiled fitting,
+`fit(tiled)` includes sharpening. Compare that time with `sharpen` plus `fit` on the
+reference path. Fence age also includes queued GPU work and polling, so adding it
+to the render times would count that work twice. For apps using `profileRender`,
+the profiler also times the gap from observing the last outstanding fence complete
+to starting the next draw. Overlapping draws count as zero. This gap includes
+readback, CPU work and waiting for credits. Other GPU work can run during it.
+
 ### Transfer and backpressure
 
-The host grants capture credits to bound work in flight. Live truecolour octants normally have
-two slots, with one slot for fixed-step recordings. In a live River session with Fast, a browser
-worker can send a completed frame while both GPU readback buffers are occupied. Compare with
-`--param frameWorker=0` and check `transport.frameWorker` in the report.
+The host grants capture credits to bound work in flight. Live Fast sessions with
+`onCaptureReady` request a browser worker for every scene. For truecolour octants,
+the worker can send one completed frame while both GPU readback buffers are occupied.
+The page still performs WebAssembly packing. The direct socket uses at most two
+credits and fixed-step recordings use one. If the worker cannot start, the page
+falls back to the direct socket.
+
+Compare `--param frameWorker=0` with `--param frameWorker=1` and check
+`transport.frameWorker` in the report. The Chromium benchmark rejects a fallback
+when explicitly asked for the worker. Compare added milliseconds per frame and
+capture-to-terminal latency together, since the extra credit can increase latency.
 
 For fitted grids of at least 64 KiB, a [WebAssembly SIMD packer](../src/sdk/pack.c) can skip
 unchanged cells and represent small RGB changes with two or three bytes. It keeps a changed-pair
@@ -226,7 +288,9 @@ format or `TT_DELTA=0` for full messages. The report separates `transport.bytesP
 
 ### Fast window
 
-The [C parser](../src/fast/ansi.c) updates a bounded character grid. The
+The [C parser](../src/fast/ansi.c) updates a bounded character grid. Large writes
+can use up to three threads when the text positions the cursor and sets both pens
+at independent row boundaries. Small writes and dependent rows use the serial parser. The
 [OpenGL shader](../src/fast/window.c) draws the grid in one call. At sizes 1 and 2 it reads
 the eight mask bits directly from each octant glyph index. Other sizes and characters use
 a font atlas. Fast has no shell, general-purpose terminal emulation or pixel input path.

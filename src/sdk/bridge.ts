@@ -1,10 +1,10 @@
 // Cellshade SDK (browser side). The application keeps its own loop, renderer and simulation; it calls
-// capture() right after its final render pass. Capture reads the default framebuffer (what a browser user
-// would see: tone mapping, sRGB output and post-processing already applied) through an async PBO readback,
+// capture() right after its final render pass. Capture uses the canvas or a supplied display target
+// (tone mapping, sRGB output and post-processing already applied) with asynchronous PBO readback,
 // and sends it only when the host has granted a credit. Without credit, frames are skipped, never queued.
 import type { WebGLRenderer, WebGLRenderTarget } from "three";
 import {
-  FORMAT_OCTANT_CELLS, FORMAT_RGBA8_BOTTOM_UP, FRAME_HEADER_BYTES, writeFrameHeader, type HostToPage, type TerminalInputEvent,
+  FORMAT_OCTANT_CELLS, FORMAT_RGBA8_BOTTOM_UP, FRAME_HEADER_BYTES, softwareRenderer, writeFrameHeader, type HostToPage, type TerminalInputEvent,
 } from "../protocol";
 import { OctantFitter, PassProfiler } from "./octant";
 import { FramePacket } from "./packet";
@@ -29,7 +29,9 @@ export interface TerminalBridgeOptions {
   onInput?: (event: TerminalInputEvent) => void;
   /** Optional wake-up for apps that can draw immediately when a credit or readback slot becomes available. */
   onCaptureReady?: () => void;
-  /** Read this target instead of the default framebuffer (apps that finish into their own target). */
+  /** Optional final 2D RGBA8 target at the configured size. Supply display-encoded sRGB bytes
+   *  in a NoColorSpace texture. Octant mode samples the resolved texture directly. Return null
+   *  for the canvas. The app owns the target and may reuse it after capture() returns. */
   captureTarget?: () => WebGLRenderTarget | null;
 }
 
@@ -63,6 +65,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   const acquire = "acquire" in ws ? ws.acquire : undefined;
   const profile = params.get("gpuprof") === "1" ? new PassProfiler(gl) : null;
   let profiled = 0, readMs = 0, waitMs = 0, overlapped = 0;
+  let emptySince = 0, emptyMs = 0, draws = 0;
 
   // Headless Chromium hides the page console: forward warnings and errors to the host's .logs/page.log.
   for (const level of ["warn", "error"] as const) {
@@ -75,9 +78,10 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
   addEventListener("error", (e) => console.error("uncaught:", (e as ErrorEvent).message));
 
   const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+  const driver: string = gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
   ws.send(JSON.stringify({
     t: "hello", webgl2: gl instanceof WebGL2RenderingContext, userAgent: navigator.userAgent, frameWorker: worker,
-    gl: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+    gl: driver,
   }));
 
   let credits = 0, generation = 0, frameId = 0, appliedSeq = 0;
@@ -110,6 +114,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
     if (m.t === "credit") { credits = Math.min(MAX_INFLIGHT + Number(worker), credits + 1); kickLoop(); }
     else if (m.t === "config") {
       generation = m.generation;
+      emptySince = 0;
       packet.reset();
       cellDeltas = !!m.cellDeltas && m.mode === "octant";
       cellResiduals = cellDeltas && !!m.cellResiduals;
@@ -119,7 +124,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
         cellW: m.cellW, cellH: m.cellH, simplicity: m.simplicity, hysteresis: m.hysteresis, fixedDt: m.fixedDt, displayAspect: m.displayAspect,
       };
       if (cfg.mode === "octant") {
-        fitter ??= new OctantFitter(o.renderer);
+        fitter ??= new OctantFitter(o.renderer, !softwareRenderer(driver));
         fitter.configure(cfg.cols, cfg.rows, cfg.cellW, cfg.cellH, cfg.simplicity, cfg.hysteresis, {}, undefined, m.sampleGrid ?? "fine");
         fitter.setGlyphMask(m.glyphMask ?? null);
       }
@@ -168,6 +173,7 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
         waitMs += beforeCopy - f.issued;
         readMs += copied - beforeCopy;
         if (inflight) overlapped++;
+        else emptySince = beforeCopy;
         if (++profiled === 60) {
           console.warn(`gpuprof readback: fence age ${(waitMs / 60).toFixed(2)} ms, getBufferSubData ${(readMs / 60).toFixed(2)} ms, newer capture in flight ${overlapped}/60`);
           profiled = waitMs = readMs = overlapped = 0;
@@ -213,7 +219,19 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
 
   return {
     active: true,
-    profileRender: profile ? draw => profile.time("game", draw) : undefined,
+    profileRender: profile ? draw => {
+      // The last fence was observed complete with no newer capture queued.
+      // Count zero for overlapping draws. This is not device-wide GPU idle time.
+      if (emptySince) {
+        emptyMs += epoch() - emptySince;
+        emptySince = 0;
+      }
+      if (++draws === 60) {
+        console.warn(`gpuprof empty readback queue to next draw: ${(emptyMs / draws).toFixed(2)} ms/frame`);
+        emptyMs = draws = 0;
+      }
+      profile.time("game", draw);
+    } : undefined,
     capture(renderMs = 0) {
       if (!cfg || credits <= 0) { stats.skippedNoCredit++; return; }
       if (inflight >= MAX_INFLIGHT) { stats.skippedBusy++; return; }
@@ -222,24 +240,28 @@ export async function createTerminalBridge(o: TerminalBridgeOptions): Promise<Te
       if (fw !== cfg.width || fh !== cfg.height) return; // app has not applied the new size yet
       const t0 = epoch();
       const octant = cfg.mode === "octant" && fitter !== null;
-      if (octant) target = fitter!.run();
+      if (octant) target = fitter!.run(target);
       const w = target ? target.width : fw, h = target ? target.height : fh;
       const bytes = w * h * 4;
       const f = slots[(head + inflight) % MAX_INFLIGHT];
       const prevTarget = o.renderer.getRenderTarget();
-      o.renderer.setRenderTarget(target); // through three's state cache, so it stays consistent
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
-      if (f.bytes !== bytes) {
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
-        f.bytes = bytes;
+      const face = o.renderer.getActiveCubeFace(), level = o.renderer.getActiveMipmapLevel();
+      try {
+        o.renderer.setRenderTarget(target); // through three's state cache, so it stays consistent
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, f.buf);
+        if (f.bytes !== bytes) {
+          gl.bufferData(gl.PIXEL_PACK_BUFFER, bytes, gl.STREAM_READ);
+          f.bytes = bytes;
+        }
+        if (profile) profile.time("readPixels", () => gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+        else gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+        f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!f.sync) throw new Error("GPU readback fence unavailable");
+        gl.flush();
+      } finally {
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        o.renderer.setRenderTarget(prevTarget, face, level);
       }
-      if (profile) profile.time("readPixels", () => gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0));
-      else gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      f.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (!f.sync) throw new Error("GPU readback fence unavailable");
-      gl.flush();
-      o.renderer.setRenderTarget(prevTarget);
       if (profile) { f.issued = epoch(); profile.endFrame(); }
       credits--;
       stats.captured++;
